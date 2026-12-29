@@ -11,7 +11,13 @@ interface ConversationDao {
     @Query(
         """
         SELECT * FROM conversations
-        WHERE :query = '' OR title LIKE '%' || :query || '%'
+        WHERE :query = ''
+           OR title LIKE '%' || :query || '%'
+           OR EXISTS (
+               SELECT 1 FROM messages m
+               WHERE m.conversationId = conversations.id
+                 AND m.content LIKE '%' || :query || '%'
+           )
         ORDER BY pinned DESC, updatedAt DESC
         """,
     )

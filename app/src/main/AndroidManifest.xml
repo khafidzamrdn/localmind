@@ -2,10 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-      LocalMind is offline-first. No INTERNET permission is declared or requested
-      for Milestone 1. A network permission will only be added alongside an
-      explicitly opt-in remote backend in a later milestone.
+      LocalMind is offline-first. Network access is only used when the user
+      explicitly configures and selects a remote API provider with their own
+      API key. Local GGUF models never send data over the network.
     -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <!--
       Lets LocalMind hand explicit commands to Termux. The permission is granted

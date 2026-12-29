@@ -5,9 +5,11 @@ import com.localmind.app.core.i18n.t
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.localmind.app.core.domain.model.ApiProvider
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.model.ChatMessage
 import com.localmind.app.core.domain.model.Conversation
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.LocalModel
 import com.localmind.app.core.domain.model.MessageRole
 import com.localmind.app.core.domain.model.MessageStatus
@@ -17,8 +19,10 @@ import com.localmind.app.core.inference.InferenceEvent
 import com.localmind.app.core.inference.InferenceRequest
 import com.localmind.app.core.inference.LocalInferenceController
 import com.localmind.app.core.inference.ModelRuntimeState
+import com.localmind.app.core.inference.remote.RemoteProviderClient
 import com.localmind.app.core.domain.repository.ConversationRepository
 import com.localmind.app.core.domain.repository.ModelRepository
+import com.localmind.app.core.domain.repository.ProviderRepository
 import com.localmind.app.core.domain.repository.SettingsRepository
 import com.localmind.app.core.termux.TermuxBridge
 import com.localmind.app.core.tool.CommandPolicy
@@ -27,6 +31,10 @@ import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.tool.ToolResultCodec
 import com.localmind.app.core.tool.ToolStatus
 import com.localmind.app.core.util.deriveConversationTitle
+import com.localmind.app.core.workspace.ChatAttachment
+import com.localmind.app.core.workspace.WorkspaceFileManager
+import com.localmind.app.core.workspace.WorkspaceGrant
+import com.localmind.app.core.workspace.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -56,8 +64,12 @@ enum class ChatStatus {
 class ChatViewModel(
     private val conversationRepository: ConversationRepository,
     private val modelRepository: ModelRepository,
+    private val providerRepository: ProviderRepository,
     private val settingsRepository: SettingsRepository,
+    private val workspaceRepository: WorkspaceRepository,
+    private val workspaceFileManager: WorkspaceFileManager,
     private val engine: InferenceEngine,
+    private val remoteClient: RemoteProviderClient,
     private val controller: LocalInferenceController,
     private val termuxBridge: TermuxBridge,
 ) : ViewModel() {
@@ -65,6 +77,7 @@ class ChatViewModel(
     private val currentConversationId = MutableStateFlow<String?>(null)
     private val searchQuery = MutableStateFlow("")
     private val _draft = MutableStateFlow("")
+    private val _attachments = MutableStateFlow<List<ChatAttachment>>(emptyList())
     private val _streamingText = MutableStateFlow<String?>(null)
     private val _isGenerating = MutableStateFlow(false)
     private val _toolRunning = MutableStateFlow(false)
@@ -73,6 +86,9 @@ class ChatViewModel(
     private val _agentStep = MutableStateFlow(0)
 
     val draft: StateFlow<String> = _draft.asStateFlow()
+    val attachments: StateFlow<List<ChatAttachment>> = _attachments.asStateFlow()
+    val workspaceGrant: StateFlow<WorkspaceGrant?> = workspaceRepository.grant
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val streamingText: StateFlow<String?> = _streamingText.asStateFlow()
     val isGenerating: StateFlow<Boolean> = _isGenerating.asStateFlow()
     val toolRunning: StateFlow<Boolean> = _toolRunning.asStateFlow()
@@ -101,6 +117,9 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     val models: StateFlow<List<LocalModel>> = modelRepository.observeModels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val providers: StateFlow<List<ApiProvider>> = providerRepository.providers
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val search: StateFlow<String> = searchQuery.asStateFlow()
@@ -161,11 +180,37 @@ class ChatViewModel(
         if (!_isGenerating.value && !_toolRunning.value) _status.value = ChatStatus.Idle
     }
 
+    fun attachUri(uri: android.net.Uri) {
+        viewModelScope.launch {
+            workspaceFileManager.readAttachment(uri).fold(
+                onSuccess = { attachment ->
+                    _attachments.value = _attachments.value + attachment
+                },
+                onFailure = { error ->
+                    _error.value = error.message ?: "Could not read attached file."
+                },
+            )
+        }
+    }
+
+    fun removeAttachment(index: Int) {
+        _attachments.value = _attachments.value.filterIndexed { i, _ -> i != index }
+    }
+
     fun sendDraft() {
         val text = _draft.value.trim()
-        if (text.isEmpty() || busy()) return
+        val attached = _attachments.value
+        if ((text.isEmpty() && attached.isEmpty()) || busy()) return
+        val combined = buildString {
+            attached.forEach { file ->
+                append(file.formatForPrompt())
+                append("\n\n")
+            }
+            if (text.isNotEmpty()) append(text)
+        }.trim()
         _draft.value = ""
-        startUserTurn(text)
+        _attachments.value = emptyList()
+        startUserTurn(combined)
     }
 
     /** Sends [text] immediately; used by the empty-state suggestions. */
@@ -261,12 +306,27 @@ class ChatViewModel(
     }
 
     fun setActiveModel(modelId: String?) {
-        viewModelScope.launch { settingsRepository.setActiveModel(modelId) }
+        viewModelScope.launch {
+            settingsRepository.setActiveModel(modelId)
+            settingsRepository.setInferenceSource(InferenceSource.LOCAL)
+        }
     }
 
-    /** Toggles reasoning for the selected model from the chat header. */
+    fun setActiveRemoteModel(providerId: String, modelId: String) {
+        viewModelScope.launch {
+            settingsRepository.setActiveRemoteModel(providerId, modelId)
+            settingsRepository.setInferenceSource(InferenceSource.REMOTE)
+        }
+    }
+
+    /** Toggles reasoning for the selected local or remote model from the chat header. */
     fun setThinkingEnabled(enabled: Boolean) {
-        val modelId = settings.value.activeModelId ?: return
+        val currentSettings = settings.value
+        if (currentSettings.inferenceSource == InferenceSource.REMOTE) {
+            viewModelScope.launch { settingsRepository.setRemoteThinkingEnabled(enabled) }
+            return
+        }
+        val modelId = currentSettings.activeModelId ?: return
         viewModelScope.launch {
             val model = modelRepository.getModel(modelId) ?: return@launch
             modelRepository.updateModel(model.copy(isThinkingEnabled = enabled))
@@ -309,15 +369,24 @@ class ChatViewModel(
      */
     private suspend fun pendingAutoToolMessageId(conversationId: String): Long? {
         val config = settingsRepository.current()
-        if (!config.toolsEnabled || !config.agentAutoReadOnly) return null
-        if (!termuxBridge.status().ready) return null
+        if (!config.agentAutoReadOnly) return null
         val all = conversationRepository.getMessages(conversationId)
         val last = all.lastOrNull() ?: return null
         if (last.role != MessageRole.ASSISTANT) return null
         val call = ToolCallParser.split(last.content).call ?: return null
-        if (call.name != ToolRegistry.TERMUX_RUN) return null
-        if (call.command.isNullOrBlank()) return null
-        return last.id
+        return when {
+            call.name == ToolRegistry.TERMUX_RUN -> {
+                if (!config.toolsEnabled || !termuxBridge.status().ready) return null
+                if (call.command.isNullOrBlank()) return null
+                last.id
+            }
+            ToolRegistry.isReadOnlyFileTool(call.name) -> {
+                val grant = workspaceRepository.current() ?: return null
+                if (!grant.fileToolsEnabled) return null
+                last.id
+            }
+            else -> null
+        }
     }
 
     /**
@@ -335,16 +404,18 @@ class ChatViewModel(
             ?: return false
         if (all.lastOrNull()?.id != messageId) return false
         val call = ToolCallParser.split(message.content).call ?: return false
-        if (call.name != ToolRegistry.TERMUX_RUN) return false
-        val command = call.command?.takeIf { it.isNotBlank() } ?: return false
 
         val config = settingsRepository.current()
+        if (ToolRegistry.isFileTool(call.name)) {
+            return performWorkspaceToolCall(conversationId, call, config, auto)
+        }
+
+        if (call.name != ToolRegistry.TERMUX_RUN) return false
+        val command = call.command?.takeIf { it.isNotBlank() } ?: return false
         if (!config.toolsEnabled || !termuxBridge.status().ready) return false
 
         val assessment = CommandPolicy.assess(command)
         if (assessment.blocked) {
-            // A blocked call never executes, but the model is told why so it
-            // can choose a safer next step while the automatic loop runs.
             if (!auto) return false
             if (!canAutoContinue()) return false
             agentSteps++
@@ -396,12 +467,140 @@ class ChatViewModel(
                 throw cancelled
             }
 
-            // The user may have deleted the chat while the command ran.
             if (conversationRepository.getConversation(conversationId) == null) return false
 
             val decoded = ToolResultCodec.decode(content)
             consecutiveFailures = if (decoded?.status == ToolStatus.OK) 0 else consecutiveFailures + 1
             addToolResult(conversationId, content, MessageStatus.COMPLETE, modelId)
+            return true
+        } finally {
+            _toolRunning.value = false
+            if (_status.value != ChatStatus.Error) _status.value = ChatStatus.Idle
+        }
+    }
+
+    private suspend fun performWorkspaceToolCall(
+        conversationId: String,
+        call: com.localmind.app.core.tool.ToolCall,
+        config: AppSettings,
+        auto: Boolean,
+    ): Boolean {
+        val grant = workspaceRepository.current() ?: return false
+        if (!grant.fileToolsEnabled) return false
+
+        val isReadOnly = ToolRegistry.isReadOnlyFileTool(call.name)
+        val dedupeKey = "${call.name}:${call.targetSummary()}"
+        if (auto) {
+            if (!isReadOnly) return false
+            if (!config.agentAutoReadOnly) return false
+            if (!canAutoContinue()) return false
+            if (dedupeKey in executedCommands) return false
+        }
+
+        agentSteps++
+        _agentStep.value = agentSteps.coerceAtMost(MAX_AGENT_STEPS)
+        executedCommands += dedupeKey
+
+        _toolRunning.value = true
+        _error.value = null
+        _status.value = ChatStatus.RunningTool
+
+        try {
+            val resultObj = when (call.name) {
+                ToolRegistry.FILE_LIST -> {
+                    val path = call.path.orEmpty()
+                    workspaceFileManager.listDirectory(grant.treeUri, path).fold(
+                        onSuccess = { entries ->
+                            val text = if (entries.isEmpty()) {
+                                "(empty folder)"
+                            } else {
+                                entries.joinToString("\n") { entry ->
+                                    if (entry.isDirectory) "[DIR]  ${entry.name}/"
+                                    else "[FILE] ${entry.name} (${entry.sizeBytes} B)"
+                                }
+                            }
+                            ToolResultCodec.workspaceOk(call, text, "${entries.size} entries", auto = auto)
+                        },
+                        onFailure = { err ->
+                            ToolResultCodec.workspaceError(call, err.message ?: "Could not list folder.", auto = auto)
+                        },
+                    )
+                }
+
+                ToolRegistry.FILE_READ -> {
+                    val path = call.path.orEmpty()
+                    workspaceFileManager.readTextFile(grant.treeUri, path).fold(
+                        onSuccess = { (text, truncated) ->
+                            val note = if (truncated) "truncated to ${WorkspaceFileManager.MAX_READ_CHARS} chars" else null
+                            ToolResultCodec.workspaceOk(call, text, note, auto = auto)
+                        },
+                        onFailure = { err ->
+                            ToolResultCodec.workspaceError(call, err.message ?: "Could not read file.", auto = auto)
+                        },
+                    )
+                }
+
+                ToolRegistry.FILE_SEARCH -> {
+                    val query = call.query.orEmpty()
+                    workspaceFileManager.searchWorkspace(grant.treeUri, query).fold(
+                        onSuccess = { matches ->
+                            val text = if (matches.isEmpty()) {
+                                "No matches found for \"$query\"."
+                            } else {
+                                matches.joinToString("\n") { m ->
+                                    if (m.lineNumber != null) "${m.relativePath}:${m.lineNumber}: ${m.preview}"
+                                    else "${m.relativePath} (${m.preview})"
+                                }
+                            }
+                            ToolResultCodec.workspaceOk(call, text, "${matches.size} matches", auto = auto)
+                        },
+                        onFailure = { err ->
+                            ToolResultCodec.workspaceError(call, err.message ?: "Search failed.", auto = auto)
+                        },
+                    )
+                }
+
+                ToolRegistry.FILE_WRITE -> {
+                    val path = call.path.orEmpty()
+                    val content = call.content.orEmpty()
+                    workspaceFileManager.writeTextFile(grant.treeUri, path, content).fold(
+                        onSuccess = { action ->
+                            ToolResultCodec.workspaceOk(
+                                call,
+                                "File $action: $path (${content.length} chars)",
+                                note = action,
+                                auto = false,
+                            )
+                        },
+                        onFailure = { err ->
+                            ToolResultCodec.workspaceError(call, err.message ?: "Write failed.", auto = false)
+                        },
+                    )
+                }
+
+                ToolRegistry.FILE_DELETE -> {
+                    val path = call.path.orEmpty()
+                    workspaceFileManager.deleteEntry(grant.treeUri, path).fold(
+                        onSuccess = {
+                            ToolResultCodec.workspaceOk(call, "Deleted: $path", auto = false)
+                        },
+                        onFailure = { err ->
+                            ToolResultCodec.workspaceError(call, err.message ?: "Delete failed.", auto = false)
+                        },
+                    )
+                }
+
+                else -> ToolResultCodec.workspaceError(call, "Unknown tool: ${call.name}", auto = auto)
+            }
+
+            if (conversationRepository.getConversation(conversationId) == null) return false
+            consecutiveFailures = if (resultObj.status == ToolStatus.OK) 0 else consecutiveFailures + 1
+            addToolResult(
+                conversationId = conversationId,
+                content = ToolResultCodec.encode(resultObj),
+                status = MessageStatus.COMPLETE,
+                modelId = config.activeModelId,
+            )
             return true
         } finally {
             _toolRunning.value = false
@@ -493,32 +692,68 @@ class ChatViewModel(
         streamingBuffer = StringBuilder()
 
         val config = settingsRepository.current()
-        val model = config.activeModelId?.let { modelRepository.getModel(it) }
-
-        if (model == null && !engine.isDemo) {
-            _error.value = t(UiKey.chatErrorNoModel)
-            _status.value = ChatStatus.Error
-            _isGenerating.value = false
-            _streamingText.value = null
-            return
+        val isRemote = config.inferenceSource == InferenceSource.REMOTE
+        val model = if (!isRemote) config.activeModelId?.let { modelRepository.getModel(it) } else null
+        val remoteProvider = if (isRemote) {
+            config.activeProviderId?.let { providerRepository.getProvider(it) }
+        } else {
+            null
+        }
+        val remoteModelId = if (isRemote) config.activeRemoteModelId?.takeIf { it.isNotBlank() } else null
+        val persistedModelId = if (isRemote) {
+            remoteModelId?.let { id -> "${remoteProvider?.name ?: "api"}:$id" }
+        } else {
+            model?.id
         }
 
-        if (model != null) {
-            val loadResult = controller.ensureLoaded(model.id)
-            if (loadResult.isFailure) {
-                _error.value = loadResult.exceptionOrNull()?.message ?: t(UiKey.chatErrorLoadFailed)
+        if (isRemote) {
+            if (remoteProvider == null) {
+                _error.value = "Selected API provider no longer exists. Open Manage providers to choose one."
                 _status.value = ChatStatus.Error
                 _isGenerating.value = false
                 _streamingText.value = null
                 return
             }
+            if (remoteModelId == null) {
+                _error.value = "Select a model for ${remoteProvider.name} first."
+                _status.value = ChatStatus.Error
+                _isGenerating.value = false
+                _streamingText.value = null
+                return
+            }
+        } else {
+            if (model == null && !engine.isDemo) {
+                _error.value = t(UiKey.chatErrorNoModel)
+                _status.value = ChatStatus.Error
+                _isGenerating.value = false
+                _streamingText.value = null
+                return
+            }
+
+            if (model != null) {
+                val loadResult = controller.ensureLoaded(model.id)
+                if (loadResult.isFailure) {
+                    _error.value = loadResult.exceptionOrNull()?.message ?: t(UiKey.chatErrorLoadFailed)
+                    _status.value = ChatStatus.Error
+                    _isGenerating.value = false
+                    _streamingText.value = null
+                    return
+                }
+            }
         }
 
         _status.value = ChatStatus.Thinking
         val history = conversationRepository.getMessages(conversationId)
-        val toolsActive = config.toolsEnabled && termuxBridge.status().ready
-        val systemPrompt = if (toolsActive) {
-            config.systemPrompt.trimEnd() + "\n\n" + ToolRegistry.SYSTEM_PROMPT.trim()
+        val termuxActive = config.toolsEnabled && termuxBridge.status().ready
+        val grant = workspaceRepository.current()
+        val workspaceActive = grant != null && grant.fileToolsEnabled
+        val toolPrompt = ToolRegistry.buildSystemPrompt(
+            termuxEnabled = termuxActive,
+            workspaceEnabled = workspaceActive,
+            workspaceName = grant?.displayName,
+        )
+        val systemPrompt = if (toolPrompt.isNotBlank()) {
+            config.systemPrompt.trimEnd() + "\n\n" + toolPrompt.trim()
         } else {
             config.systemPrompt
         }
@@ -528,7 +763,7 @@ class ChatViewModel(
             params = config.generation,
             model = model,
             config = model?.let { InferenceConfig.from(it) } ?: InferenceConfig(),
-            thinkingEnabled = model?.isThinkingEnabled == true,
+            thinkingEnabled = if (isRemote) config.remoteThinkingEnabled else model?.isThinkingEnabled == true,
         )
 
         var lastFlush = 0L
@@ -536,7 +771,16 @@ class ChatViewModel(
         var failedMessage: String? = null
 
         try {
-            engine.generate(request).collect { event ->
+            val eventFlow = if (isRemote && remoteProvider != null && remoteModelId != null) {
+                remoteClient.streamChat(
+                    request = request,
+                    provider = remoteProvider,
+                    modelId = remoteModelId,
+                )
+            } else {
+                engine.generate(request)
+            }
+            eventFlow.collect { event ->
                 when (event) {
                     is InferenceEvent.Token -> {
                         _status.value = ChatStatus.Generating
@@ -567,7 +811,7 @@ class ChatViewModel(
                     role = MessageRole.ASSISTANT,
                     content = content,
                     status = if (failedMessage != null) MessageStatus.ERROR else MessageStatus.COMPLETE,
-                    modelId = model?.id,
+                    modelId = persistedModelId,
                     tokenCount = usageTokens,
                 )
             }
@@ -591,7 +835,7 @@ class ChatViewModel(
                             role = MessageRole.ASSISTANT,
                             content = partial,
                             status = MessageStatus.STOPPED,
-                            modelId = model?.id,
+                            modelId = persistedModelId,
                             tokenCount = com.localmind.app.core.inference.estimateTokens(partial),
                         )
                     }

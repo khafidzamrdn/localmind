@@ -43,6 +43,10 @@ data class AppSettings(
     val generation: GenerationParams = GenerationParams(),
     val runtime: RuntimeDefaults = RuntimeDefaults(),
     val activeModelId: String? = null,
+    val inferenceSource: InferenceSource = InferenceSource.LOCAL,
+    val activeProviderId: String? = null,
+    val activeRemoteModelId: String? = null,
+    val remoteThinkingEnabled: Boolean = false,
     /**
      * When true the model is told about the Termux tool and may propose
      * commands. Proposals still require an explicit approval in the chat; this

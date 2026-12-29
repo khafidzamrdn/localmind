@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.model.GenerationParams
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.RuntimeDefaults
 import com.localmind.app.core.domain.model.ThemeMode
 import com.localmind.app.core.domain.repository.SettingsRepository
@@ -68,6 +69,33 @@ class SettingsRepositoryImpl(
         }
     }
 
+    override suspend fun setInferenceSource(source: InferenceSource) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.INFERENCE_SOURCE] = source.name
+        }
+    }
+
+    override suspend fun setActiveRemoteModel(providerId: String?, modelId: String?) {
+        context.settingsDataStore.edit { prefs ->
+            if (providerId == null) {
+                prefs.remove(Keys.ACTIVE_PROVIDER_ID)
+            } else {
+                prefs[Keys.ACTIVE_PROVIDER_ID] = providerId
+            }
+            if (modelId == null) {
+                prefs.remove(Keys.ACTIVE_REMOTE_MODEL_ID)
+            } else {
+                prefs[Keys.ACTIVE_REMOTE_MODEL_ID] = modelId
+            }
+        }
+    }
+
+    override suspend fun setRemoteThinkingEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.REMOTE_THINKING_ENABLED] = enabled
+        }
+    }
+
     override suspend fun setRuntimeDefaults(defaults: RuntimeDefaults) {
         context.settingsDataStore.edit { prefs ->
             prefs[Keys.THREAD_COUNT] = defaults.threadCount
@@ -96,6 +124,12 @@ class SettingsRepositoryImpl(
                 ?: defaults.language,
             systemPrompt = this[Keys.SYSTEM_PROMPT] ?: defaults.systemPrompt,
             activeModelId = this[Keys.ACTIVE_MODEL],
+            inferenceSource = this[Keys.INFERENCE_SOURCE]
+                ?.let { runCatching { InferenceSource.valueOf(it) }.getOrNull() }
+                ?: defaults.inferenceSource,
+            activeProviderId = this[Keys.ACTIVE_PROVIDER_ID],
+            activeRemoteModelId = this[Keys.ACTIVE_REMOTE_MODEL_ID],
+            remoteThinkingEnabled = this[Keys.REMOTE_THINKING_ENABLED] ?: defaults.remoteThinkingEnabled,
             toolsEnabled = this[Keys.AGENT_TOOLS_ENABLED] ?: defaults.toolsEnabled,
             agentAutoReadOnly = this[Keys.AGENT_AUTO_READ_ONLY] ?: defaults.agentAutoReadOnly,
             generation = GenerationParams(
@@ -120,6 +154,10 @@ class SettingsRepositoryImpl(
         val LANGUAGE = stringPreferencesKey("app_language")
         val SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
         val ACTIVE_MODEL = stringPreferencesKey("active_model_id")
+        val INFERENCE_SOURCE = stringPreferencesKey("inference_source")
+        val ACTIVE_PROVIDER_ID = stringPreferencesKey("active_provider_id")
+        val ACTIVE_REMOTE_MODEL_ID = stringPreferencesKey("active_remote_model_id")
+        val REMOTE_THINKING_ENABLED = booleanPreferencesKey("remote_thinking_enabled")
         val TEMPERATURE = floatPreferencesKey("temperature")
         val TOP_P = floatPreferencesKey("top_p")
         val TOP_K = intPreferencesKey("top_k")

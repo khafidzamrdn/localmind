@@ -2,6 +2,7 @@ package com.localmind.app.core.domain.repository
 
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.model.GenerationParams
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.RuntimeDefaults
 import com.localmind.app.core.domain.model.ThemeMode
 import com.localmind.app.core.i18n.AppLanguage
@@ -23,6 +24,12 @@ interface SettingsRepository {
     suspend fun setRuntimeDefaults(defaults: RuntimeDefaults)
 
     suspend fun setActiveModel(modelId: String?)
+
+    suspend fun setInferenceSource(source: InferenceSource)
+
+    suspend fun setActiveRemoteModel(providerId: String?, modelId: String?)
+
+    suspend fun setRemoteThinkingEnabled(enabled: Boolean)
 
     suspend fun setToolsEnabled(enabled: Boolean)
 

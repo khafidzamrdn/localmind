@@ -46,12 +46,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.core.domain.model.AppSettings
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.ThemeMode
 import com.localmind.app.core.i18n.AppLanguage
 import com.localmind.app.core.i18n.UiKey
@@ -70,19 +72,30 @@ import java.util.Locale
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenModels: () -> Unit,
+    onOpenProviders: () -> Unit,
     onOpenTermux: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val models by viewModel.models.collectAsStateWithLifecycle()
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
+    val workspaceGrant by viewModel.workspaceGrant.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val deviceMemory by viewModel.deviceMemory.collectAsStateWithLifecycle()
     val termuxStatus by viewModel.termuxStatus.collectAsStateWithLifecycle()
+    val workspaceToolsActive = workspaceGrant?.fileToolsEnabled == true
+    val appVersion = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "0.6.0" }
+    }
 
     var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
     var confirmClearChats by remember { mutableStateOf(false) }
 
     val activeModel = models.firstOrNull { it.id == settings.activeModelId }
+    val activeProvider = providers.firstOrNull { it.id == settings.activeProviderId }
     val extras = LocalMindExtras.current
 
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
@@ -191,6 +204,42 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )
+                }
+            }
+        }
+
+        item(key = "providers-title") { ScreenSectionTitle("API providers") }
+        item(key = "providers") {
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null) {
+                                settings.activeRemoteModelId ?: activeProvider.name
+                            } else if (providers.isEmpty()) {
+                                "No API providers configured"
+                            } else {
+                                "${providers.size} provider${if (providers.size == 1) "" else "s"} configured"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = when {
+                                settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null ->
+                                    "Active via ${activeProvider.name} · ${activeProvider.protocol.label}"
+                                providers.isNotEmpty() ->
+                                    "Using local inference · tap Manage to switch or fetch models"
+                                else ->
+                                    "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, or Custom URL"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extras.mutedText,
+                        )
+                    }
+                    TextButton(onClick = onOpenProviders) { Text("Manage") }
                 }
             }
         }
@@ -409,23 +458,39 @@ fun SettingsScreen(
                 PolicyRow(
                     icon = Icons.Outlined.Visibility,
                     title = t(UiKey.settingsReadWorkspace),
-                    summary = t(UiKey.settingsReadWorkspaceSummary),
-                    state = t(UiKey.settingsStateReadOnly),
-                    tone = MaterialTheme.colorScheme.secondary,
+                    summary = if (workspaceToolsActive) {
+                        "Active in '${workspaceGrant?.displayName}'. List, read, and search files."
+                    } else {
+                        "Grant a folder in Projects to enable workspace reads."
+                    },
+                    state = if (workspaceToolsActive) {
+                        if (settings.agentAutoReadOnly) t(UiKey.settingsStateSmart) else t(UiKey.settingsStateReadOnly)
+                    } else {
+                        t(UiKey.settingsStateOff)
+                    },
+                    tone = if (workspaceToolsActive) MaterialTheme.colorScheme.secondary else extras.mutedText,
                 )
                 PolicyRow(
                     icon = Icons.Outlined.Edit,
                     title = t(UiKey.settingsWriteWorkspace),
-                    summary = t(UiKey.settingsWriteWorkspaceSummary),
-                    state = t(UiKey.chatToolApproval),
-                    tone = extras.warning,
+                    summary = if (workspaceToolsActive) {
+                        "Create/overwrite files in '${workspaceGrant?.displayName}' with preview."
+                    } else {
+                        t(UiKey.settingsWriteWorkspaceSummary)
+                    },
+                    state = if (workspaceToolsActive) t(UiKey.chatToolApproval) else t(UiKey.settingsStateOff),
+                    tone = if (workspaceToolsActive) extras.warning else extras.mutedText,
                 )
                 PolicyRow(
                     icon = Icons.Outlined.Delete,
                     title = t(UiKey.settingsDeleteFiles),
-                    summary = t(UiKey.settingsDeleteFilesSummary),
-                    state = "confirm",
-                    tone = extras.warning,
+                    summary = if (workspaceToolsActive) {
+                        "Delete files in '${workspaceGrant?.displayName}' only after tap."
+                    } else {
+                        t(UiKey.settingsDeleteFilesSummary)
+                    },
+                    state = if (workspaceToolsActive) "confirm" else t(UiKey.settingsStateOff),
+                    tone = if (workspaceToolsActive) extras.warning else extras.mutedText,
                 )
                 PolicyRow(
                     icon = Icons.Outlined.PlayArrow,
@@ -441,9 +506,24 @@ fun SettingsScreen(
                 PolicyRow(
                     icon = Icons.Outlined.Public,
                     title = t(UiKey.settingsNetwork),
-                    summary = t(UiKey.settingsNetworkSummary),
-                    state = t(UiKey.settingsStateOff),
-                    tone = extras.mutedText,
+                    summary = when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null ->
+                            "Opt-in requests go directly to ${activeProvider.name} (${activeProvider.normalizedBaseUrl})."
+                        providers.isNotEmpty() ->
+                            "Idle while using local inference. Used only when fetching models or chatting with a remote model."
+                        else ->
+                            t(UiKey.settingsNetworkSummary)
+                    },
+                    state = when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null -> "active"
+                        providers.isNotEmpty() -> "opt-in"
+                        else -> t(UiKey.settingsStateOff)
+                    },
+                    tone = when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null -> MaterialTheme.colorScheme.secondary
+                        providers.isNotEmpty() -> extras.warning
+                        else -> extras.mutedText
+                    },
                 )
 
                 Spacer(Modifier.height(12.dp))
@@ -570,8 +650,13 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 InfoBanner(
                     icon = Icons.Outlined.Lock,
-                    text = "File read/write, delete and network tools are not implemented yet. The policy above " +
-                        "describes the intended rules; only the Termux command bridge is active in this build.",
+                    text = if (workspaceToolsActive) {
+                        "Workspace file tools (${workspaceGrant?.displayName}) are active. Reads/searches may auto-run " +
+                            "in smart mode; file writes and deletes always wait for your tap."
+                    } else {
+                        "Grant a folder in the Projects tab to enable workspace file tools (list, read, search, write, delete). " +
+                            "All writes and deletes always require explicit approval."
+                    },
                 )
             }
         }
@@ -613,8 +698,14 @@ fun SettingsScreen(
             SettingsCard {
                 BackendRow(
                     "Active engine",
-                    viewModel.backendName,
-                    if (viewModel.backendIsDemo) {
+                    if (settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null) {
+                        "${activeProvider.name} · ${settings.activeRemoteModelId ?: "API"}"
+                    } else {
+                        viewModel.backendName
+                    },
+                    if (settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null) {
+                        MaterialTheme.colorScheme.primary
+                    } else if (viewModel.backendIsDemo) {
                         MaterialTheme.colorScheme.tertiary
                     } else {
                         MaterialTheme.colorScheme.secondary
@@ -630,15 +721,24 @@ fun SettingsScreen(
                     if (viewModel.gpuSupported) "Supported" else "Not available (CPU build)",
                     if (viewModel.gpuSupported) MaterialTheme.colorScheme.secondary else extras.mutedText,
                 )
-                BackendRow("Network", "Offline · no INTERNET permission", MaterialTheme.colorScheme.secondary)
+                BackendRow(
+                    "Network",
+                    when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null ->
+                            "Opt-in API (${activeProvider.name})"
+                        providers.isNotEmpty() -> "Opt-in (idle in local mode)"
+                        else -> "Idle · opt-in for API providers"
+                    },
+                    if (settings.inferenceSource == InferenceSource.REMOTE) extras.warning else MaterialTheme.colorScheme.secondary,
+                )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = if (viewModel.backendIsDemo) {
                         "The native library could not be loaded on this device/build, so LocalMind falls back " +
-                            "to the simulated engine. Imported files are never read by the demo engine."
+                            "to the simulated engine for local mode. Remote API providers work normally when configured."
                     } else {
-                        "LocalMind bundles llama.cpp built for arm64 Android. Inference runs on the CPU with " +
-                            "the context, thread and batch settings above; no data leaves the device."
+                        "LocalMind bundles llama.cpp built for arm64 Android. Local inference runs on the CPU " +
+                            "with no data leaving the device; remote API providers are strictly opt-in."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = extras.mutedText,
@@ -649,8 +749,8 @@ fun SettingsScreen(
         item(key = "about-title") { ScreenSectionTitle(t(UiKey.settingsAbout)) }
         item(key = "about") {
             SettingsCard {
-                AboutRow(t(UiKey.settingsVersion), "0.4.0 · Agent loop")
-                AboutRow(t(UiKey.settingsPackage), "com.localmind.app")
+                AboutRow(t(UiKey.settingsVersion), appVersion)
+                AboutRow(t(UiKey.settingsPackage), context.packageName)
                 AboutRow(t(UiKey.settingsMinAndroid), "10 (API 29)")
                 AboutRow(t(UiKey.settingsData), t(UiKey.settingsDataValue))
                 Spacer(Modifier.height(10.dp))

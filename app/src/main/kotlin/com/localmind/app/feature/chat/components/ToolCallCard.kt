@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.localmind.app.core.domain.model.ChatMessage
 import com.localmind.app.core.tool.ToolCall
+import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.tool.ToolResultCodec
 import com.localmind.app.core.tool.ToolResultContent
 import com.localmind.app.core.tool.ToolStatus
@@ -53,7 +54,7 @@ enum class ToolCardState {
     /** Newest proposal; waiting for the user to approve or dismiss it. */
     Pending,
 
-    /** Approved; the command is running in Termux. */
+    /** Approved; the tool is currently running. */
     Running,
 
     /** No longer actionable (already handled, or an older message). */
@@ -73,6 +74,21 @@ fun ToolCallCard(
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalMindExtras.current
+    val isFileTool = call != null && ToolRegistry.isFileTool(call.name)
+    val headerTitle = when (call?.name) {
+        ToolRegistry.FILE_LIST -> "List workspace folder"
+        ToolRegistry.FILE_READ -> "Read workspace file"
+        ToolRegistry.FILE_SEARCH -> "Search workspace"
+        ToolRegistry.FILE_WRITE -> "Write workspace file"
+        ToolRegistry.FILE_DELETE -> "Delete workspace file"
+        else -> t(UiKey.chatToolCommand)
+    }
+    val actionLabel = when (call?.name) {
+        ToolRegistry.FILE_WRITE -> "Apply write"
+        ToolRegistry.FILE_DELETE -> "Delete file"
+        ToolRegistry.FILE_READ, ToolRegistry.FILE_LIST, ToolRegistry.FILE_SEARCH -> "Allow"
+        else -> t(UiKey.chatToolRun)
+    }
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
         shape = MaterialTheme.shapes.medium,
@@ -84,12 +100,16 @@ fun ToolCallCard(
                 Icon(
                     imageVector = Icons.Outlined.Terminal,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (call?.name == ToolRegistry.FILE_DELETE) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.size(15.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = t(UiKey.chatToolCommand),
+                    text = headerTitle,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
@@ -134,9 +154,23 @@ fun ToolCallCard(
                 }
                 Spacer(Modifier.size(6.dp))
                 TerminalBlock(
-                    text = call.command.orEmpty(),
+                    text = call.targetSummary(),
                     tone = MaterialTheme.colorScheme.onSurface,
                 )
+                if (call.name == ToolRegistry.FILE_WRITE && call.content != null) {
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        text = "Preview (${call.content!!.lines().size} lines · ${call.content!!.length} chars)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.mutedText,
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    TerminalBlock(
+                        text = call.content!!.take(1_200) +
+                            if (call.content!!.length > 1_200) "\n…(truncated preview)" else "",
+                        tone = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
                 when (state) {
                     ToolCardState.Pending -> {
@@ -168,7 +202,7 @@ fun ToolCallCard(
                                         modifier = Modifier.size(17.dp),
                                     )
                                     Spacer(Modifier.width(5.dp))
-                                    Text(t(UiKey.chatToolRun))
+                                    Text(actionLabel)
                                 }
                             }
                             TextButton(
@@ -198,7 +232,7 @@ fun ToolCallCard(
                                 strokeWidth = 2.dp,
                             )
                             Text(
-                                text = "Running in Termux…",
+                                text = if (isFileTool) "Running in workspace…" else "Running in Termux…",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )

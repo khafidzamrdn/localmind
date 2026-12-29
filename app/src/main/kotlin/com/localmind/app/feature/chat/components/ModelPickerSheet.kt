@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.localmind.app.core.domain.model.ApiProvider
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.LocalModel
 import com.localmind.app.core.ui.components.InfoBanner
 import com.localmind.app.core.ui.components.MetaChip
@@ -41,10 +47,16 @@ import com.localmind.app.core.util.formatFileSize
 @Composable
 fun ModelPickerSheet(
     models: List<LocalModel>,
+    providers: List<ApiProvider>,
+    inferenceSource: InferenceSource,
     activeModelId: String?,
+    activeProviderId: String?,
+    activeRemoteModelId: String?,
     isDemoEngine: Boolean,
-    onSelect: (String?) -> Unit,
+    onSelectLocal: (String?) -> Unit,
+    onSelectRemote: (providerId: String, modelId: String) -> Unit,
     onManageModels: () -> Unit,
+    onManageProviders: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val extras = LocalMindExtras.current
@@ -52,7 +64,11 @@ fun ModelPickerSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.Memory,
@@ -68,7 +84,7 @@ fun ModelPickerSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Select the model used for new responses",
+                        text = "Choose a local model or a remote API provider",
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                     )
@@ -76,21 +92,27 @@ fun ModelPickerSheet(
             }
             Spacer(Modifier.height(14.dp))
 
-            if (isDemoEngine) {
+            Text(
+                text = "Local on-device",
+                style = MaterialTheme.typography.labelMedium,
+                color = extras.mutedText,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+
+            if (isDemoEngine && inferenceSource == InferenceSource.LOCAL) {
                 InfoBanner(
                     icon = Icons.Outlined.Info,
-                    text = "Milestone 1 ships a demo engine. Responses are simulated and do not use the selected file. " +
-                        "The native GGUF backend arrives in Milestone 2.",
+                    text = "Native GGUF backend is unavailable in this build. You can still configure a remote API provider below.",
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
             }
 
             EngineRow(
                 title = t(UiKey.chatDemoEngine),
                 subtitle = t(UiKey.chatDemoEngineSubtitle),
-                selected = activeModelId == null,
+                selected = inferenceSource == InferenceSource.LOCAL && activeModelId == null,
                 onClick = {
-                    onSelect(null)
+                    onSelectLocal(null)
                     onDismiss()
                 },
             )
@@ -103,10 +125,10 @@ fun ModelPickerSheet(
                     } else {
                         "Unsupported format · import a .gguf file"
                     },
-                    selected = model.id == activeModelId,
+                    selected = inferenceSource == InferenceSource.LOCAL && model.id == activeModelId,
                     enabled = model.isUsable,
                     onClick = {
-                        onSelect(model.id)
+                        onSelectLocal(model.id)
                         onDismiss()
                     },
                 )
@@ -117,12 +139,90 @@ fun ModelPickerSheet(
                     text = "No imported models yet. Import a GGUF file from the Models tab.",
                     style = MaterialTheme.typography.bodySmall,
                     color = extras.mutedText,
-                    modifier = Modifier.padding(vertical = 10.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
                 )
             }
 
-            TextButton(onClick = onManageModels) {
-                Text("Manage models")
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = extras.border.copy(alpha = 0.6f))
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Cloud,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "API providers",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = extras.mutedText,
+                )
+            }
+
+            val remoteProviders = providers.filter { it.enabled }
+            if (remoteProviders.isEmpty()) {
+                Text(
+                    text = "No API providers configured yet. Add an API key to call cloud or self-hosted models.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = extras.mutedText,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                remoteProviders.forEach { provider ->
+                    val availableModels = provider.selectableModels()
+                    if (availableModels.isEmpty()) {
+                        EngineRow(
+                            title = provider.name,
+                            subtitle = "No models yet · open Manage providers to fetch",
+                            selected = false,
+                            enabled = false,
+                            onClick = {},
+                        )
+                    } else {
+                        val preview = if (
+                            inferenceSource == InferenceSource.REMOTE &&
+                            activeProviderId == provider.id &&
+                            activeRemoteModelId != null &&
+                            activeRemoteModelId !in availableModels.take(4)
+                        ) {
+                            listOf(activeRemoteModelId) + availableModels.take(3)
+                        } else {
+                            availableModels.take(4)
+                        }
+                        preview.forEach { modelId ->
+                            EngineRow(
+                                title = modelId,
+                                subtitle = "${provider.name} · ${provider.protocol.label}",
+                                selected = inferenceSource == InferenceSource.REMOTE &&
+                                    activeProviderId == provider.id &&
+                                    activeRemoteModelId == modelId,
+                                onClick = {
+                                    onSelectRemote(provider.id, modelId)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = onManageModels) {
+                    Text("Manage models")
+                }
+                TextButton(onClick = onManageProviders) {
+                    Text("Manage providers")
+                }
             }
             Spacer(Modifier.height(12.dp))
             Spacer(Modifier.navigationBarsPadding())

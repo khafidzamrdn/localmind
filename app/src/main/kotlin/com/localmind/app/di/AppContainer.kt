@@ -2,11 +2,13 @@ package com.localmind.app.di
 
 import android.content.Context
 import com.localmind.app.core.data.local.LocalMindDatabase
+import com.localmind.app.core.data.provider.ProviderRepositoryImpl
 import com.localmind.app.core.data.repository.ConversationRepositoryImpl
 import com.localmind.app.core.data.repository.ModelRepositoryImpl
 import com.localmind.app.core.data.settings.SettingsRepositoryImpl
 import com.localmind.app.core.domain.repository.ConversationRepository
 import com.localmind.app.core.domain.repository.ModelRepository
+import com.localmind.app.core.domain.repository.ProviderRepository
 import com.localmind.app.core.domain.repository.SettingsRepository
 import com.localmind.app.core.gguf.GgufModelValidator
 import com.localmind.app.core.inference.FakeInferenceEngine
@@ -14,7 +16,11 @@ import com.localmind.app.core.inference.InferenceEngine
 import com.localmind.app.core.inference.LocalInferenceController
 import com.localmind.app.core.inference.ResourceEstimator
 import com.localmind.app.core.inference.llama.LlamaCppEngine
+import com.localmind.app.core.inference.remote.RemoteProviderClient
 import com.localmind.app.core.termux.TermuxBridge
+import com.localmind.app.core.workspace.WorkspaceFileManager
+import com.localmind.app.core.workspace.WorkspaceRepository
+import com.localmind.app.core.workspace.WorkspaceRepositoryImpl
 
 /**
  * Manual dependency container. Kept deliberately small and explicit so the
@@ -40,6 +46,22 @@ class AppContainer(context: Context) {
 
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepositoryImpl(appContext)
+    }
+
+    val providerRepository: ProviderRepository by lazy {
+        ProviderRepositoryImpl(appContext)
+    }
+
+    val remoteProviderClient: RemoteProviderClient by lazy {
+        RemoteProviderClient()
+    }
+
+    val workspaceRepository: WorkspaceRepository by lazy {
+        WorkspaceRepositoryImpl(appContext)
+    }
+
+    val workspaceFileManager: WorkspaceFileManager by lazy {
+        WorkspaceFileManager(appContext)
     }
 
     val ggufValidator: GgufModelValidator by lazy {

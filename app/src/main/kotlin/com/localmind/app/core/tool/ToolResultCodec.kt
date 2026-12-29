@@ -154,22 +154,61 @@ object ToolResultCodec {
     fun blocked(call: ToolCall, reason: String?): ToolResultContent = ToolResultContent(
         tool = call.name,
         status = ToolStatus.BLOCKED,
-        command = call.command.orEmpty(),
+        command = call.targetSummary(),
         note = reason ?: "Blocked by the safety policy.",
     )
 
     fun declined(call: ToolCall): ToolResultContent = ToolResultContent(
         tool = call.name,
         status = ToolStatus.DECLINED,
-        command = call.command.orEmpty(),
-        note = "The user declined to run this command.",
+        command = call.targetSummary(),
+        note = if (ToolRegistry.isFileTool(call.name)) {
+            "The user declined this workspace action."
+        } else {
+            "The user declined to run this command."
+        },
     )
 
     fun cancelled(call: ToolCall): ToolResultContent = ToolResultContent(
         tool = call.name,
         status = ToolStatus.CANCELLED,
-        command = call.command.orEmpty(),
-        note = "Generation was stopped before a result was returned. The command may still be running in Termux.",
+        command = call.targetSummary(),
+        note = "Generation was stopped before a result was returned.",
+    )
+
+    fun workspaceOk(
+        call: ToolCall,
+        output: String,
+        note: String? = null,
+        auto: Boolean = false,
+    ): ToolResultContent {
+        val truncated = truncate(output)
+        val mergedNote = listOfNotNull(
+            note,
+            if (truncated.length < output.length) "output truncated to $MAX_OUTPUT_CHARS characters" else null,
+        ).joinToString("; ").takeIf { it.isNotEmpty() }
+        return ToolResultContent(
+            tool = call.name,
+            status = ToolStatus.OK,
+            exitCode = 0,
+            command = call.targetSummary(),
+            stdout = truncated,
+            note = mergedNote,
+            auto = auto,
+        )
+    }
+
+    fun workspaceError(
+        call: ToolCall,
+        message: String,
+        auto: Boolean = false,
+    ): ToolResultContent = ToolResultContent(
+        tool = call.name,
+        status = ToolStatus.ERROR,
+        exitCode = 1,
+        command = call.targetSummary(),
+        stderr = truncate(message),
+        auto = auto,
     )
 
     private fun truncate(value: String): String {

@@ -1,12 +1,25 @@
 package com.localmind.app.core.tool
 
+import com.localmind.app.core.workspace.WorkspacePathValidator
+
 /** One validated tool invocation proposed by the model. */
 data class ToolCall(
     val name: String,
     val arguments: Map<String, Any?>,
 ) {
     val command: String? get() = arguments["command"] as? String
+    val path: String? get() = arguments["path"] as? String
+    val content: String? get() = arguments["content"] as? String
+    val query: String? get() = arguments["query"] as? String
     val purpose: String? get() = (arguments["purpose"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Short display label describing the target (command, path, or search query). */
+    fun targetSummary(): String = when (name) {
+        ToolRegistry.TERMUX_RUN -> command.orEmpty()
+        ToolRegistry.FILE_SEARCH -> query.orEmpty()
+        ToolRegistry.FILE_LIST -> path?.takeIf { it.isNotBlank() } ?: "/"
+        else -> path.orEmpty()
+    }
 }
 
 /**
@@ -34,6 +47,9 @@ object ToolCallParser {
 
     /** Maximum accepted command length before the user is asked to run it. */
     const val MAX_COMMAND_LENGTH = 4_000
+
+    /** Maximum content length accepted in a single file_write call. */
+    const val MAX_WRITE_CHARS = 64_000
 
     fun split(text: String): ToolCallSplit {
         data class Block(val start: Int, val end: Int, val fenced: Boolean)
@@ -123,10 +139,30 @@ object ToolCallParser {
         val arguments = obj["arguments"] as? Map<*, *> ?: return null
         val map = arguments.entries.associate { (key, value) -> key.toString() to value }
 
-        if (name == ToolRegistry.TERMUX_RUN) {
-            val command = (map["command"] as? String)?.trim()
-            if (command.isNullOrEmpty()) return null
-            if (command.length > MAX_COMMAND_LENGTH) return null
+        when (name) {
+            ToolRegistry.TERMUX_RUN -> {
+                val command = (map["command"] as? String)?.trim()
+                if (command.isNullOrEmpty()) return null
+                if (command.length > MAX_COMMAND_LENGTH) return null
+            }
+            ToolRegistry.FILE_LIST -> {
+                val path = map["path"] as? String
+                if (!WorkspacePathValidator.isSafeRelativePath(path)) return null
+            }
+            ToolRegistry.FILE_READ, ToolRegistry.FILE_DELETE -> {
+                val path = map["path"] as? String
+                if (!WorkspacePathValidator.isSafeFilePath(path)) return null
+            }
+            ToolRegistry.FILE_SEARCH -> {
+                val query = (map["query"] as? String)?.trim()
+                if (query.isNullOrEmpty()) return null
+            }
+            ToolRegistry.FILE_WRITE -> {
+                val path = map["path"] as? String
+                val content = map["content"] as? String
+                if (!WorkspacePathValidator.isSafeFilePath(path) || content == null) return null
+                if (content.length > MAX_WRITE_CHARS) return null
+            }
         }
 
         return ToolCall(name = name, arguments = map)

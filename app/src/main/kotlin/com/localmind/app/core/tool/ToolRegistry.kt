@@ -3,60 +3,138 @@ package com.localmind.app.core.tool
 /**
  * Tools LocalMind may offer to the model.
  *
- * There is exactly one tool today: a shell command in Termux. This prompt
- * follows the Qwen-style tool protocol and describes the agent loop the app
- * implements around it. Read-only commands may run automatically; anything
- * that changes the system still requires an explicit tap.
+ * Supports two opt-in tool groups:
+ * - Termux shell (`termux_run`) when enabled and Termux is ready.
+ * - Workspace file tools (`file_list`, `file_read`, `file_search`, `file_write`,
+ *   `file_delete`) when the user has granted a project folder via SAF.
+ *
+ * Read-only tools may run automatically in smart mode; writes, deletes, and
+ * non-read-only commands always wait for an explicit tap.
  */
 object ToolRegistry {
 
     const val TERMUX_RUN = "termux_run"
+    const val FILE_LIST = "file_list"
+    const val FILE_READ = "file_read"
+    const val FILE_SEARCH = "file_search"
+    const val FILE_WRITE = "file_write"
+    const val FILE_DELETE = "file_delete"
 
-    const val SYSTEM_PROMPT = """
-# Tools
+    val FILE_TOOLS: Set<String> = setOf(
+        FILE_LIST,
+        FILE_READ,
+        FILE_SEARCH,
+        FILE_WRITE,
+        FILE_DELETE,
+    )
 
-You are an on-device agent. The user gives you a goal; you decide which shell
-commands to run. The environment is Android with Termux: bash, no root, and
-the working directory is the Termux home (~). You are provided with function
-signatures within <tools></tools> XML tags:
-<tools>
-{"type":"function","function":{"name":"termux_run","description":"Run one shell command in the user's Termux environment on this Android device. The working directory is ~. Read-only commands may run automatically; commands that change the system need approval.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The shell command to run."},"purpose":{"type":"string","description":"One short sentence describing why this command helps."}},"required":["command"]}}}
-</tools>
+    val READ_ONLY_FILE_TOOLS: Set<String> = setOf(
+        FILE_LIST,
+        FILE_READ,
+        FILE_SEARCH,
+    )
 
-For each function call, return a json object with function name and arguments
-within <tool_call></tool_call> XML tags:
-<tool_call>
-{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}
-</tool_call>
+    fun isFileTool(name: String): Boolean = name in FILE_TOOLS
+    fun isReadOnlyFileTool(name: String): Boolean = name in READ_ONLY_FILE_TOOLS
 
-How to work:
-- You may take several steps. After each tool result you are called again,
-  so plan, run one command, observe the result, then decide the next step.
-- Before acting, form a short plan in your reasoning. Do not dump the whole
-  plan as shell commands; use one command per step.
-- Read-only commands such as ls, cat, head, tail, wc, grep, find, stat,
-  du, df, which, uname, pwd, git status/diff/log may run without a tap.
-  Commands that create, modify or delete files, install packages, use the
-  network, or run other programs need the user's approval.
-- Blocked commands (sudo, su, destructive rm, reboots, piping into an
-  interpreter, and similar) never run. If a call is blocked or declined,
-  accept it and choose a safer step.
-- Never repeat a command that already failed. Read stderr and change your
-  approach. After two consecutive failures, stop and explain what you need.
-- Keep commands short and non-interactive. Never start servers, editors,
-  watch modes, or background jobs.
-- At most 6 commands per user request. Stop and summarize the result when the
-  task is done.
-- Never claim a command ran and never invent output. Wait for the tool result.
-- If no tool is needed, answer normally in Markdown with no tool block.
-- Return at most one tool call per reply, place it at the end, and put
-  nothing after the closing tag.
-"""
+    /** Backwards-compatible Termux-only system prompt. */
+    val SYSTEM_PROMPT: String get() = buildSystemPrompt(
+        termuxEnabled = true,
+        workspaceEnabled = false,
+        workspaceName = null,
+    )
+
+    fun buildSystemPrompt(
+        termuxEnabled: Boolean,
+        workspaceEnabled: Boolean,
+        workspaceName: String? = null,
+    ): String {
+        if (!termuxEnabled && !workspaceEnabled) return ""
+        val schemas = buildList {
+            if (termuxEnabled) {
+                add(
+                    """{"type":"function","function":{"name":"termux_run","description":"Run one shell command in the user's Termux environment on this Android device. The working directory is ~. Read-only commands may run automatically; commands that change the system need approval.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The shell command to run."},"purpose":{"type":"string","description":"One short sentence describing why this command helps."}},"required":["command"]}}}""",
+                )
+            }
+            if (workspaceEnabled) {
+                val label = workspaceName?.takeIf { it.isNotBlank() } ?: "workspace"
+                add(
+                    """{"type":"function","function":{"name":"file_list","description":"List files and folders inside the granted project workspace '$label'.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative folder path (empty string for root)."},"purpose":{"type":"string","description":"Short reason."}}}}}""",
+                )
+                add(
+                    """{"type":"function","function":{"name":"file_read","description":"Read a UTF-8 text file inside the granted project workspace '$label'.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative file path inside the workspace."},"purpose":{"type":"string","description":"Short reason."}},"required":["path"]}}}""",
+                )
+                add(
+                    """{"type":"function","function":{"name":"file_search","description":"Search filenames and text content inside the granted project workspace '$label'.","parameters":{"type":"object","properties":{"query":{"type":"string","description":"Substring to search for."},"purpose":{"type":"string","description":"Short reason."}},"required":["query"]}}}""",
+                )
+                add(
+                    """{"type":"function","function":{"name":"file_write","description":"Create or overwrite a UTF-8 text file inside the granted project workspace '$label'. Always requires user approval.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative file path inside the workspace."},"content":{"type":"string","description":"Full text content to write."},"purpose":{"type":"string","description":"Short reason."}},"required":["path","content"]}}}""",
+                )
+                add(
+                    """{"type":"function","function":{"name":"file_delete","description":"Delete a file inside the granted project workspace '$label'. Always requires user approval.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative file path inside the workspace."},"purpose":{"type":"string","description":"Short reason."}},"required":["path"]}}}""",
+                )
+            }
+        }
+
+        val example = if (workspaceEnabled) {
+            """{"name": "file_list", "arguments": {"path": "", "purpose": "list files in the project root"}}"""
+        } else {
+            """{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}"""
+        }
+
+        return buildString {
+            appendLine("# Tools")
+            appendLine()
+            appendLine("You are an on-device agent. The user gives you a goal; you can call one tool per reply and observe its result before choosing the next step.")
+            if (workspaceEnabled) {
+                appendLine("A project workspace folder (${workspaceName ?: "workspace"}) is granted. Use relative paths only; never use '..' or absolute paths.")
+            }
+            if (termuxEnabled) {
+                appendLine("Termux shell is available (bash, no root, working directory ~).")
+            }
+            appendLine("You are provided with function signatures within <tools></tools> XML tags:")
+            appendLine("<tools>")
+            schemas.forEach { appendLine(it) }
+            appendLine("</tools>")
+            appendLine()
+            appendLine("For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:")
+            appendLine("<tool_call>")
+            appendLine(example)
+            appendLine("</tool_call>")
+            appendLine()
+            appendLine("Rules:")
+            val readOnlyDesc = buildList {
+                if (workspaceEnabled) add("file_list, file_read, file_search")
+                if (termuxEnabled) add("read-only termux_run commands")
+            }.joinToString(", and ")
+            appendLine("- Read-only tools ($readOnlyDesc) may run automatically.")
+            val writeDesc = buildList {
+                if (workspaceEnabled) add("file_write, file_delete")
+                if (termuxEnabled) add("commands that modify the system")
+            }.joinToString(", and ")
+            appendLine("- ${writeDesc.replaceFirstChar { it.uppercase() }} always require user approval.")
+            if (termuxEnabled) {
+                appendLine("- Blocked commands never run. If a call is blocked or declined, accept it and adapt.")
+            }
+            appendLine("- Never repeat a failing call. After two consecutive failures, stop and explain what you need.")
+            appendLine("- At most 6 tool steps per user request. Summarize the result when done.")
+            appendLine("- Never claim a tool ran or invent output. Wait for the tool result.")
+            appendLine("- If no tool is needed, answer normally in Markdown with no tool block.")
+            appendLine("- Return at most one tool call per reply, at the end, with nothing after </tool_call>.")
+        }
+    }
 
     /** Short description used by the settings screen. */
     const val TERMUX_RUN_SUMMARY =
         "Let the model plan and run Termux commands. Read-only steps can run automatically; " +
             "changes need your approval."
 
-    val all: List<String> = listOf(TERMUX_RUN)
+    val all: List<String> = listOf(
+        TERMUX_RUN,
+        FILE_LIST,
+        FILE_READ,
+        FILE_SEARCH,
+        FILE_WRITE,
+        FILE_DELETE,
+    )
 }

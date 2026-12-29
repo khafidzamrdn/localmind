@@ -2,6 +2,7 @@ package com.localmind.app.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.localmind.app.core.domain.model.ApiProvider
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.model.GenerationParams
 import com.localmind.app.core.domain.model.LocalModel
@@ -9,6 +10,7 @@ import com.localmind.app.core.domain.model.RuntimeDefaults
 import com.localmind.app.core.domain.model.ThemeMode
 import com.localmind.app.core.domain.repository.ConversationRepository
 import com.localmind.app.core.domain.repository.ModelRepository
+import com.localmind.app.core.domain.repository.ProviderRepository
 import com.localmind.app.core.domain.repository.SettingsRepository
 import com.localmind.app.core.inference.DeviceCapabilities
 import com.localmind.app.core.inference.DeviceMemory
@@ -17,6 +19,8 @@ import com.localmind.app.core.inference.ResourceEstimator
 import com.localmind.app.core.i18n.AppLanguage
 import com.localmind.app.core.termux.TermuxBridge
 import com.localmind.app.core.termux.TermuxStatus
+import com.localmind.app.core.workspace.WorkspaceGrant
+import com.localmind.app.core.workspace.WorkspaceRepository
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,8 @@ class SettingsViewModel(
     private val settingsRepository: SettingsRepository,
     private val conversationRepository: ConversationRepository,
     modelRepository: ModelRepository,
+    providerRepository: ProviderRepository,
+    private val workspaceRepository: WorkspaceRepository,
     private val databaseFile: File,
     private val resourceEstimator: ResourceEstimator,
     private val controller: LocalInferenceController,
@@ -42,6 +48,12 @@ class SettingsViewModel(
 
     val models: StateFlow<List<LocalModel>> = modelRepository.observeModels()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val providers: StateFlow<List<ApiProvider>> = providerRepository.providers
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val workspaceGrant: StateFlow<WorkspaceGrant?> = workspaceRepository.grant
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _storageBytes = MutableStateFlow(0L)
     val storageBytes: StateFlow<Long> = _storageBytes.asStateFlow()

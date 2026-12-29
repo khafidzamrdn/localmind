@@ -4,68 +4,61 @@ Local-first AI workspace for Android. LocalMind is a native Kotlin + Jetpack Com
 on-device models and, in later milestones, running an approval-gated coding agent against a user-granted
 project workspace.
 
-This repository currently contains **Milestone 4 — agent loop with smart approval**. Chat, persistence,
-streaming UI, GGUF validation, model management and a bundled llama.cpp CPU backend are real. The Termux tool
-is now a small agent: the model plans a step, runs one command, reads the result, then decides what to do next.
-Read-only commands may run automatically; anything that changes the system still needs your approval. File,
-workspace and network tools are not implemented yet and are clearly labeled in the app.
+This repository supports **on-device llama.cpp inference**, **opt-in remote API providers**, a **Termux agent bridge**,
+and a **SAF-scoped Projects workspace** with file tools (`file_list`, `file_read`, `file_search`, `file_write`,
+`file_delete`), chat file attachments, and message search.
 
 ## Status
 
 | Item | State |
 | --- | --- |
 | Debug APK | Built successfully (`app/build/outputs/apk/debug/app-debug.apk`) |
-| Unit tests | 63 passing (`:app:testDebugUnitTest`) |
+| Unit tests | Passing (`:app:testDebugUnitTest`) |
 | Minimum Android | 10 (API 29) |
 | Target SDK | 35 |
-| AI backend | llama.cpp `v1.0.0`, CPU, arm64-v8a (demo engine fallback) |
+| AI backends | llama.cpp `v1.0.0` CPU (`arm64-v8a`, demo fallback) + opt-in remote API providers (OpenAI-compatible & Anthropic) |
+| Workspace & file tools | SAF folder grant, file explorer, preview, `file_list`/`file_read`/`file_search` (auto-run read-only) and `file_write`/`file_delete` (approval-gated) |
 | Termux tools | Opt-in, off by default; smart mode auto-runs read-only steps, writes need approval |
-| Agent budget | 6 commands per request; stops after 2 consecutive failures or a repeated command |
-| Network permission | **None** — the manifest has no `INTERNET` permission |
+| Agent budget | 6 steps per request; stops after 2 consecutive failures or a repeated call |
+| Network permission | **Opt-in `INTERNET`** — only used when fetching models or chatting with a selected remote API provider |
 
-See [docs/MILESTONE-3.md](docs/MILESTONE-3.md) for the latest build report,
-[docs/MILESTONE-2.md](docs/MILESTONE-2.md) for local inference and
-[docs/MILESTONE-1.md](docs/MILESTONE-1.md) for the foundation report.
+See [docs/MILESTONE-3.md](docs/MILESTONE-3.md), [docs/MILESTONE-2.md](docs/MILESTONE-2.md), and
+[docs/MILESTONE-1.md](docs/MILESTONE-1.md) for historical build reports.
 
 ## What works in this build
 
 - **Chat** with streamed responses, stop generation, regenerate, copy response, copy code, edit a user message
-  and resend (later messages are truncated and regenerated), and automatic scroll that does not hijack the
-  position while you are reading older messages.
+  and resend, **file attachments** (text/code files attached via SAF document picker), and automatic scroll that
+  does not hijack position while reading older messages.
 - **Markdown rendering** with headings, lists, quotes, tables, links, inline code, fenced code blocks with
-  heuristic syntax highlighting and a copy action. The parser is custom, pure Kotlin and unit-tested.
-- **Conversation history drawer** with search by title, pin, rename, delete, grouping by date (Today,
-  Yesterday, Previous 7 days, Older), plus context-usage indicator in the chat header.
-- **Model registry and runtime** with Android Storage Access Framework import (`ACTION_OPEN_DOCUMENT`),
-  persisted read grants, GGUF header validation (magic/version/metadata/tensors), parameter count, architecture,
-  tensor quantization, trained context and chat template, per-model context/threads/batch configuration,
-  load/unload with a pre-load memory estimate and confirmation for tight/risky fits, and removal that never
-  deletes the file.
-- **Real local inference** through the bundled llama.cpp JNI backend: native chat templating, tokenizer-level
-  context budgeting, streaming tokens with a working stop button, automatic unload on model switch, and a
-  clearly labeled demo fallback when the native library or a loadable model is unavailable.
-- **Settings** persisted with DataStore: dark/light/system theme, system prompt, sampling parameters, context
-  length, tool policy documentation, storage usage, delete all chats, backend status and about.
-- **Termux agent tool (opt-in).** When enabled, the model is told about one tool and plans its own steps in a
-  `<tool_call>` block. After each result it is called again, so it can read a directory, inspect one file, then
-  summarize. **Smart mode** auto-runs only a conservative read-only allowlist (`ls`, `cat`, `head`, `tail`, `wc`,
-  `grep`, `find`, `stat`, `du`, `df`, `which`, `uname`, `git status/diff/log`, …); writes, deletes, installs and
-  network commands wait for a tap. A command is refused outright when it matches the hard-block list (`sudo`,
-  `su`, reboots, `mkfs`, `dd` to a block device, `pm uninstall`, piping into a shell, catastrophic `rm`, …).
-  The agent budget is 6 commands per request, it stops after two consecutive failures or a repeated command,
-  and **Stop** cancels the whole turn. Every step keeps its own result card with exit code, stdout/stderr and an
-  *auto-approved* label, so the audit trail stays in the chat. Output is capped for context safety and the wait
-  limit is 30 s. A manual **Termux console** in Settings tests the same bridge without a model in the loop.
-- **Projects tab** that documents the upcoming workspace model without pretending it exists.
+  heuristic syntax highlighting and a copy action.
+- **Conversation history drawer** with **title & message-content search**, pin, rename, delete, grouping by date
+  (Today, Yesterday, Previous 7 days, Older), plus context-usage indicator in the chat header.
+- **Model registry and runtime** with Android SAF import, persisted read grants, GGUF header validation,
+  per-model context/threads/batch configuration, load/unload with pre-load memory estimate, and real local CPU
+  inference through the bundled llama.cpp JNI backend.
+- **Remote API providers (opt-in)** via **Settings → API providers** or the Chat model picker: presets for
+  OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, and Custom URLs (including Ollama / LM Studio). API keys
+  are encrypted at rest with **Android Keystore AES-256-GCM**. Supports dynamic `/models` fetching, SSE streaming,
+  reasoning blocks (`<thinking>`), and instant stop cancellation.
+- **Projects / Workspace tab** with SAF folder grant (`OpenDocumentTree`), persisted read/write URI permission,
+  interactive file & folder browser, filename filter, text file preview dialog, and opt-in workspace file tools
+  toggle.
+- **Agent tools (opt-in)**:
+  - **Workspace file tools** strictly confined inside the granted folder (path-traversal rejected): `file_list`,
+    `file_read`, `file_search` (may auto-run in smart mode); `file_write` (with content preview) and `file_delete`
+    always require explicit user approval.
+  - **Termux command bridge** (`termux_run`) with risk policy, read-only auto-run allowlist, hard-block list,
+    step budget (6), and manual Termux console in Settings.
+- **Settings** persisted with DataStore: dark/light/system theme, 5-language UI selector, system prompt, sampling
+  parameters, context length, live tool & network policy status, storage usage, delete all chats, backend status,
+  and dynamic app version info.
 
 ## What is intentionally not implemented yet
 
 - GPU acceleration. The bundled llama.cpp build is CPU-only; the GPU row is disabled and says so.
-- Non-arm64 native builds. Only `arm64-v8a` is packaged; other ABIs use the demo engine.
-- File read/write/delete tools, a workspace folder grant and a dedicated agent task panel. The Termux
-  command bridge and its in-chat step timeline exist today.
-- Workspace folder grants, file explorer, project indexing, context retrieval.
-- File attachments, conversation summarization, chat paging, message search.
+- Non-arm64 native builds. Only `arm64-v8a` is packaged; other ABIs use the demo engine for local mode.
+- Conversation summarization, chat paging, and line-by-line diff editing inside `file_write`.
 - Streaming persistence of partial tokens across process death (partial output is saved on stop, not per token).
 
 No button in the app pretends to do something that is not implemented. Disabled/absent actions are documented

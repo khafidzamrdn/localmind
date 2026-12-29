@@ -36,6 +36,9 @@ import com.localmind.app.feature.chat.ChatViewModel
 import com.localmind.app.feature.models.ModelsScreen
 import com.localmind.app.feature.models.ModelsViewModel
 import com.localmind.app.feature.projects.ProjectsScreen
+import com.localmind.app.feature.projects.ProjectsViewModel
+import com.localmind.app.feature.providers.ProvidersScreen
+import com.localmind.app.feature.providers.ProvidersViewModel
 import com.localmind.app.feature.settings.SettingsScreen
 import com.localmind.app.feature.settings.SettingsViewModel
 import com.localmind.app.feature.termux.TermuxConsoleScreen
@@ -59,7 +62,9 @@ fun MainScreen() {
                 Destination.entries.forEach { destination ->
                     NavigationBarItem(
                         selected = currentRoute == destination.route ||
-                            (destination == Destination.Settings && currentRoute == TERMUX_CONSOLE_ROUTE),
+                            (destination == Destination.Settings && (
+                                currentRoute == TERMUX_CONSOLE_ROUTE || currentRoute == API_PROVIDERS_ROUTE
+                            )),
                         onClick = { navController.navigateToTab(destination) },
                         icon = {
                             Icon(
@@ -98,8 +103,12 @@ fun MainScreen() {
                             ChatViewModel(
                                 conversationRepository = app.container.conversationRepository,
                                 modelRepository = app.container.modelRepository,
+                                providerRepository = app.container.providerRepository,
                                 settingsRepository = app.container.settingsRepository,
+                                workspaceRepository = app.container.workspaceRepository,
+                                workspaceFileManager = app.container.workspaceFileManager,
                                 engine = app.container.inferenceEngine,
+                                remoteClient = app.container.remoteProviderClient,
                                 controller = app.container.inferenceController,
                                 termuxBridge = app.container.termuxBridge,
                             )
@@ -110,11 +119,23 @@ fun MainScreen() {
                 ChatScreen(
                     viewModel = chatViewModel,
                     onManageModels = { navController.navigateToTab(Destination.Models) },
+                    onManageProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
                 )
             }
 
             composable(Destination.Projects.route) {
-                ProjectsScreen()
+                val factory = remember(app) {
+                    viewModelFactory {
+                        initializer {
+                            ProjectsViewModel(
+                                workspaceRepository = app.container.workspaceRepository,
+                                fileManager = app.container.workspaceFileManager,
+                            )
+                        }
+                    }
+                }
+                val projectsViewModel: ProjectsViewModel = viewModel(factory = factory)
+                ProjectsScreen(viewModel = projectsViewModel)
             }
 
             composable(Destination.Models.route) {
@@ -144,6 +165,8 @@ fun MainScreen() {
                                 settingsRepository = app.container.settingsRepository,
                                 conversationRepository = app.container.conversationRepository,
                                 modelRepository = app.container.modelRepository,
+                                providerRepository = app.container.providerRepository,
+                                workspaceRepository = app.container.workspaceRepository,
                                 databaseFile = app.container.databaseFile,
                                 resourceEstimator = app.container.resourceEstimator,
                                 controller = app.container.inferenceController,
@@ -156,7 +179,27 @@ fun MainScreen() {
                 SettingsScreen(
                     viewModel = settingsViewModel,
                     onOpenModels = { navController.navigateToTab(Destination.Models) },
+                    onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
                     onOpenTermux = { navController.navigate(TERMUX_CONSOLE_ROUTE) },
+                )
+            }
+
+            composable(API_PROVIDERS_ROUTE) {
+                val factory = remember(app) {
+                    viewModelFactory {
+                        initializer {
+                            ProvidersViewModel(
+                                providerRepository = app.container.providerRepository,
+                                settingsRepository = app.container.settingsRepository,
+                                remoteClient = app.container.remoteProviderClient,
+                            )
+                        }
+                    }
+                }
+                val providersViewModel: ProvidersViewModel = viewModel(factory = factory)
+                ProvidersScreen(
+                    viewModel = providersViewModel,
+                    onBack = { navController.popBackStack() },
                 )
             }
 
@@ -186,4 +229,5 @@ private fun NavHostController.navigateToTab(destination: Destination) {
     }
 }
 
+private const val API_PROVIDERS_ROUTE = "api-providers"
 private const val TERMUX_CONSOLE_ROUTE = "termux-console"

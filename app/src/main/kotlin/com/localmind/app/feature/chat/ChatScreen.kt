@@ -3,6 +3,8 @@ package com.localmind.app.feature.chat
 import com.localmind.app.core.i18n.UiKey
 import com.localmind.app.core.i18n.t
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,10 +71,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.core.domain.model.ChatMessage
+import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.MessageRole
 import com.localmind.app.core.inference.estimateTokens
 import com.localmind.app.core.tool.CommandPolicy
 import com.localmind.app.core.tool.ToolCallParser
+import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.ui.components.InfoBanner
 import com.localmind.app.core.ui.components.TextInputDialog
 import com.localmind.app.core.ui.theme.LocalMindExtras
@@ -89,13 +93,16 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     viewModel: ChatViewModel,
     onManageModels: () -> Unit,
+    onManageProviders: () -> Unit,
 ) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val activeConversation by viewModel.activeConversation.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val models by viewModel.models.collectAsStateWithLifecycle()
+    val providers by viewModel.providers.collectAsStateWithLifecycle()
     val draft by viewModel.draft.collectAsStateWithLifecycle()
+    val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
     val isGenerating by viewModel.isGenerating.collectAsStateWithLifecycle()
     val toolRunning by viewModel.toolRunning.collectAsStateWithLifecycle()
@@ -105,6 +112,10 @@ fun ChatScreen(
     val searchQuery by viewModel.search.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
 
+    val attachLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) viewModel.attachUri(uri) }
+
     val extras = LocalMindExtras.current
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -113,11 +124,19 @@ fun ChatScreen(
     var showModelPicker by remember { mutableStateOf(false) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
 
+    val isRemote = settings.inferenceSource == InferenceSource.REMOTE
     val activeModel = models.firstOrNull { it.id == settings.activeModelId }
-    val modelLabel = if (viewModel.isDemoEngine) {
-        viewModel.engineDisplayName
+    val activeProvider = providers.firstOrNull { it.id == settings.activeProviderId }
+    val effectiveIsDemo = !isRemote && viewModel.isDemoEngine
+    val modelLabel = when {
+        isRemote -> settings.activeRemoteModelId ?: activeProvider?.name ?: "API provider"
+        viewModel.isDemoEngine -> viewModel.engineDisplayName
+        else -> activeModel?.displayName ?: viewModel.engineDisplayName
+    }
+    val thinkingEnabled = if (isRemote) {
+        settings.remoteThinkingEnabled
     } else {
-        activeModel?.displayName ?: viewModel.engineDisplayName
+        activeModel?.isThinkingEnabled == true
     }
     val statusLabel = when (status) {
         ChatStatus.Idle -> t(UiKey.commonReady)
@@ -142,7 +161,11 @@ fun ChatScreen(
         ChatStatus.Error -> MaterialTheme.colorScheme.error
     }
 
-    val contextLength = activeModel?.contextLength?.takeIf { it > 0 } ?: settings.generation.contextLength
+    val contextLength = if (!isRemote) {
+        activeModel?.contextLength?.takeIf { it > 0 } ?: settings.generation.contextLength
+    } else {
+        settings.generation.contextLength
+    }
     val contextUsed = remember(messages, streamingText, settings.systemPrompt) {
         val history = messages.sumOf { if (it.content.isBlank()) 0 else estimateTokens(it.content) }
         val streaming = streamingText?.takeIf { it.isNotBlank() }?.let { estimateTokens(it) } ?: 0
@@ -169,18 +192,28 @@ fun ChatScreen(
             ?.let { CommandPolicy.assess(it) }
     }
     val pendingBlocked = pendingAssessment?.blocked == true
-    val pendingPolicyNote = pendingAssessment?.let { assessment ->
-        when (assessment.risk) {
-            CommandPolicy.Risk.AUTO_READ ->
-                if (settings.toolsEnabled && settings.agentAutoReadOnly) {
-                    t(UiKey.chatToolReadOnlyNote)
-                } else {
-                    t(UiKey.chatToolReadOnlyManual)
-                }
-            CommandPolicy.Risk.REVIEW ->
-                t(UiKey.chatToolReviewNote)
-            CommandPolicy.Risk.BLOCKED ->
-                assessment.reason ?: t(UiKey.chatToolBlockedPolicy)
+    val pendingPolicyNote = when {
+        pendingToolCall == null -> null
+        pendingToolCall.name == ToolRegistry.FILE_WRITE ->
+            "Creates or overwrites this file inside your granted workspace. Review the preview before applying."
+        pendingToolCall.name == ToolRegistry.FILE_DELETE ->
+            "Deletes this file from your granted workspace. This cannot be undone."
+        ToolRegistry.isReadOnlyFileTool(pendingToolCall.name) ->
+            if (settings.agentAutoReadOnly) "Read-only workspace action · may auto-run in smart mode."
+            else "Read-only workspace action · waits for approval."
+        else -> pendingAssessment?.let { assessment ->
+            when (assessment.risk) {
+                CommandPolicy.Risk.AUTO_READ ->
+                    if (settings.toolsEnabled && settings.agentAutoReadOnly) {
+                        t(UiKey.chatToolReadOnlyNote)
+                    } else {
+                        t(UiKey.chatToolReadOnlyManual)
+                    }
+                CommandPolicy.Risk.REVIEW ->
+                    t(UiKey.chatToolReviewNote)
+                CommandPolicy.Risk.BLOCKED ->
+                    assessment.reason ?: t(UiKey.chatToolBlockedPolicy)
+            }
         }
     }
 
@@ -249,10 +282,10 @@ fun ChatScreen(
                 modelLabel = modelLabel,
                 statusLabel = statusLabel,
                 statusColor = statusColor,
-                isDemoEngine = viewModel.isDemoEngine,
-                thinkingEnabled = activeModel?.isThinkingEnabled == true,
+                isDemoEngine = effectiveIsDemo,
+                thinkingEnabled = thinkingEnabled,
                 onThinkingToggle = {
-                    viewModel.setThinkingEnabled(activeModel?.isThinkingEnabled != true)
+                    viewModel.setThinkingEnabled(!thinkingEnabled)
                 },
                 onMenu = { scope.launch { drawerState.open() } },
                 onNewChat = { viewModel.newChat() },
@@ -270,7 +303,7 @@ fun ChatScreen(
             Box(modifier = Modifier.weight(1f)) {
                 if (messages.isEmpty() && streamingText == null) {
                     EmptyChat(
-                        isDemoEngine = viewModel.isDemoEngine,
+                        isDemoEngine = effectiveIsDemo,
                         onSuggestion = { prompt ->
                             viewModel.sendMessage(prompt)
                             scope.launch { listState.scrollToItem(0) }
@@ -366,6 +399,9 @@ fun ChatScreen(
                 isGenerating = isGenerating || toolRunning,
                 modelLabel = modelLabel,
                 onModelClick = { showModelPicker = true },
+                attachments = attachments,
+                onAttachFile = { attachLauncher.launch(arrayOf("*/*")) },
+                onRemoveAttachment = viewModel::removeAttachment,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
@@ -374,12 +410,21 @@ fun ChatScreen(
     if (showModelPicker) {
         ModelPickerSheet(
             models = models,
+            providers = providers,
+            inferenceSource = settings.inferenceSource,
             activeModelId = settings.activeModelId,
+            activeProviderId = settings.activeProviderId,
+            activeRemoteModelId = settings.activeRemoteModelId,
             isDemoEngine = viewModel.isDemoEngine,
-            onSelect = viewModel::setActiveModel,
+            onSelectLocal = viewModel::setActiveModel,
+            onSelectRemote = viewModel::setActiveRemoteModel,
             onManageModels = {
                 showModelPicker = false
                 onManageModels()
+            },
+            onManageProviders = {
+                showModelPicker = false
+                onManageProviders()
             },
             onDismiss = { showModelPicker = false },
         )
@@ -655,7 +700,7 @@ private fun EmptyChat(
             InfoBanner(
                 icon = Icons.Outlined.Info,
                 text = "You are chatting with the demo engine. Responses are simulated; no model file is read. " +
-                    "Import a GGUF model in Models to prepare for Milestone 2.",
+                    "Import a GGUF model in Models or add an API provider in the model picker.",
             )
             Spacer(Modifier.height(18.dp))
         }
