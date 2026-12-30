@@ -132,10 +132,26 @@ class TermuxBridge(private val context: Context) {
                     PERMISSION_HINT,
                 )
             } catch (state: IllegalStateException) {
-                return@withContext TermuxRunResult.Failed(
-                    "Android did not allow starting Termux right now.",
-                    "Keep LocalMind open while a command runs, then try again.",
-                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        appContext.startForegroundService(intent)
+                    } catch (_: SecurityException) {
+                        return@withContext TermuxRunResult.Failed(
+                            "Android blocked the request to Termux.",
+                            PERMISSION_HINT,
+                        )
+                    } catch (_: IllegalStateException) {
+                        return@withContext TermuxRunResult.Failed(
+                            "Android did not allow starting Termux right now.",
+                            BACKGROUND_START_HINT,
+                        )
+                    }
+                } else {
+                    return@withContext TermuxRunResult.Failed(
+                        "Android did not allow starting Termux right now.",
+                        BACKGROUND_START_HINT,
+                    )
+                }
             }
 
             val raw = withTimeoutOrNull(timeoutMs) { deferred.await() }
@@ -193,6 +209,9 @@ class TermuxBridge(private val context: Context) {
         const val ALLOW_EXTERNAL_APPS_HINT =
             "Inside Termux run: echo 'allow-external-apps=true' >> ~/.termux/termux.properties, " +
                 "then force-stop and reopen Termux."
+        const val BACKGROUND_START_HINT =
+            "Open Termux once so it is running, set Termux Battery optimization to Unrestricted, " +
+                "and allow Display over other apps / Autostart for Termux (if your phone has it)."
 
         private val EXECUTION_ID = AtomicInteger(
             (System.currentTimeMillis() % 100_000L).toInt() * 10,

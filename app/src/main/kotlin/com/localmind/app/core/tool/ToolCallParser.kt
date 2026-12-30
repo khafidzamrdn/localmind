@@ -58,13 +58,46 @@ object ToolCallParser {
     /** Maximum content length accepted in a single file_write call. */
     const val MAX_WRITE_CHARS = 64_000
 
+    private enum class BlockKind {
+        JSON_TOOL_CALL,
+        DSML,
+    }
+
+    private val DSML_OPEN_REGEX = Regex(
+        """<\s*[|｜]\s*DSML\s*[|｜]\s*(?:function_calls|calls)\s*>""",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+    private val DSML_CLOSE_REGEX = Regex(
+        """<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*(?:function_calls|calls)\s*>""",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+    private val DSML_INVOKE_REGEX = Regex(
+        """<\s*[|｜]\s*DSML\s*[|｜]\s*invoke\b([^>]*)>(.*?)<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*invoke\s*>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val DSML_PARAM_REGEX = Regex(
+        """<\s*[|｜]\s*DSML\s*[|｜]\s*parameter\b([^>]*)>(.*?)<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*parameter\s*>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val XML_NAME_ATTR_REGEX = Regex(
+        """\bname\s*=\s*["']([^"']+)["']""",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+    private val XML_STRING_ATTR_REGEX = Regex(
+        """\bstring\s*=\s*["']([^"']+)["']""",
+        setOf(RegexOption.IGNORE_CASE),
+    )
+    private val INT_LITERAL_REGEX = Regex("""^-?\d+$""")
+    private val DECIMAL_LITERAL_REGEX = Regex("""^-?\d+\.\d+$""")
+
     fun split(text: String): ToolCallSplit {
-        data class Block(val start: Int, val end: Int, val fenced: Boolean)
+        data class Block(val start: Int, val end: Int, val fenced: Boolean, val kind: BlockKind)
 
         val blocks = mutableListOf<Block>()
-        var incompleteAt = -1
-        var searchFrom = 0
+        val incompleteStarts = mutableListOf<Int>()
 
+        // 1. Standard <tool_call>{JSON}</tool_call> blocks.
+        var searchFrom = 0
         while (true) {
             val open = text.indexOf(OPEN_TAG, searchFrom, ignoreCase = true)
             if (open < 0) break
@@ -72,16 +105,33 @@ object ToolCallParser {
             val close = text.indexOf(CLOSE_TAG, open + OPEN_TAG.length, ignoreCase = true)
             if (close < 0) {
                 // Streaming or truncated output: hide the unfinished protocol block.
-                if (!fenced) incompleteAt = open
+                if (!fenced) incompleteStarts += open
                 break
             }
-            blocks += Block(open, close + CLOSE_TAG.length, fenced)
+            blocks += Block(open, close + CLOSE_TAG.length, fenced, BlockKind.JSON_TOOL_CALL)
             searchFrom = close + CLOSE_TAG.length
         }
 
+        // 2. DeepSeek DSML blocks: < | DSML | calls>…</ | DSML | calls> and full-width <｜DSML｜calls>…</｜DSML｜calls>.
+        var dsmlFrom = 0
+        while (dsmlFrom < text.length) {
+            val openMatch = DSML_OPEN_REGEX.find(text, dsmlFrom) ?: break
+            val open = openMatch.range.first
+            val fenced = isInsideCodeFence(text, open)
+            val closeMatch = DSML_CLOSE_REGEX.find(text, openMatch.range.last + 1)
+            if (closeMatch == null) {
+                if (!fenced) incompleteStarts += open
+                break
+            }
+            blocks += Block(open, closeMatch.range.last + 1, fenced, BlockKind.DSML)
+            dsmlFrom = closeMatch.range.last + 1
+        }
+
+        val sortedBlocks = blocks.sortedBy { it.start }
         // Fenced examples are documentation, not calls: keep them visible and
         // never offer them for execution.
-        val protocolBlocks = blocks.filterNot { it.fenced }
+        val protocolBlocks = sortedBlocks.filterNot { it.fenced }
+        val incompleteAt = incompleteStarts.minOrNull() ?: -1
 
         val removals = buildList {
             protocolBlocks.forEach { add(it.start to it.end) }
@@ -101,17 +151,23 @@ object ToolCallParser {
             .replace(Regex("\n{3,}"), "\n\n")
             .trim()
 
+        // If an unfinished block appears after the last completed block, treat it as incomplete.
         val lastBlock = protocolBlocks.lastOrNull()
-            ?: return ToolCallSplit(
+        if (lastBlock == null || (incompleteAt >= 0 && incompleteAt > lastBlock.start)) {
+            return ToolCallSplit(
                 visibleText = visible,
                 call = null,
                 rawBlock = if (incompleteAt >= 0) text.substring(incompleteAt) else null,
                 malformed = incompleteAt >= 0,
                 incomplete = incompleteAt >= 0,
             )
+        }
 
         val raw = text.substring(lastBlock.start, lastBlock.end)
-        val call = parseBlock(raw)
+        val call = when (lastBlock.kind) {
+            BlockKind.JSON_TOOL_CALL -> parseJsonBlock(raw)
+            BlockKind.DSML -> parseDsmlBlock(raw)
+        }
 
         return ToolCallSplit(
             visibleText = visible,
@@ -134,7 +190,7 @@ object ToolCallParser {
         return fences % 2 == 1
     }
 
-    private fun parseBlock(block: String): ToolCall? {
+    private fun parseJsonBlock(block: String): ToolCall? {
         // Read between the tags without assuming the exact tag casing.
         val innerStart = block.indexOf('>').let { if (it >= 0) it + 1 else 0 }
         val innerEnd = block.lastIndexOf('<').let { if (it >= innerStart) it else block.length }
@@ -146,6 +202,51 @@ object ToolCallParser {
         val arguments = obj["arguments"] as? Map<*, *> ?: return null
         val map = arguments.entries.associate { (key, value) -> key.toString() to value }
 
+        return validateAndBuild(name, map)
+    }
+
+    private fun parseDsmlBlock(block: String): ToolCall? {
+        val openMatch = DSML_OPEN_REGEX.find(block) ?: return null
+        val closeMatch = DSML_CLOSE_REGEX.findAll(block).lastOrNull() ?: return null
+        if (closeMatch.range.first <= openMatch.range.last) return null
+        val inner = block.substring(openMatch.range.last + 1, closeMatch.range.first)
+
+        val invokeMatch = DSML_INVOKE_REGEX.findAll(inner).lastOrNull() ?: return null
+        val invokeAttrs = invokeMatch.groupValues[1]
+        val invokeBody = invokeMatch.groupValues[2]
+        val name = XML_NAME_ATTR_REGEX.find(invokeAttrs)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+
+        val map = linkedMapOf<String, Any?>()
+        DSML_PARAM_REGEX.findAll(invokeBody).forEach { paramMatch ->
+            val attrs = paramMatch.groupValues[1]
+            val rawValue = paramMatch.groupValues[2]
+            val paramName = XML_NAME_ATTR_REGEX.find(attrs)?.groupValues?.get(1)?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val stringAttr = XML_STRING_ATTR_REGEX.find(attrs)?.groupValues?.get(1)?.trim()
+            map[paramName] = decodeDsmlValue(paramName, rawValue, stringAttr)
+        }
+
+        return validateAndBuild(name, map)
+    }
+
+    private fun decodeDsmlValue(name: String, rawValue: String, stringAttr: String?): Any? {
+        val forceTyped = stringAttr.equals("false", ignoreCase = true)
+        val coerceNumeric = forceTyped || (stringAttr == null && name == "steps")
+        if (!coerceNumeric) return rawValue
+
+        val trimmed = rawValue.trim()
+        return when {
+            forceTyped && trimmed.equals("true", ignoreCase = true) -> true
+            forceTyped && trimmed.equals("false", ignoreCase = true) -> false
+            forceTyped && trimmed.equals("null", ignoreCase = true) -> null
+            INT_LITERAL_REGEX.matches(trimmed) -> trimmed.toLongOrNull() ?: rawValue
+            DECIMAL_LITERAL_REGEX.matches(trimmed) -> trimmed.toDoubleOrNull() ?: rawValue
+            else -> rawValue
+        }
+    }
+
+    private fun validateAndBuild(name: String, map: Map<String, Any?>): ToolCall? {
         when (name) {
             ToolRegistry.TERMUX_RUN -> {
                 val command = (map["command"] as? String)?.trim()

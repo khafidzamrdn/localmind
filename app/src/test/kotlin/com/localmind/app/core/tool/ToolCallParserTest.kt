@@ -115,4 +115,101 @@ class ToolCallParserTest {
         assertFalse(split.hasBlock)
         assertTrue(split.visibleText.contains("rm -rf ~"))
     }
+
+    @Test
+    fun `parses spaced ASCII DeepSeek DSML termux_run call`() {
+        val text = "Cek dulu ya.\n" +
+            "< | DSML | calls> < | DSML | invoke name=\"termux_run\"> " +
+            "< | DSML | parameter name=\"command\" string=\"true\">" +
+            "command -v colab && colab --version 2>&1 | head -5 || echo \"colab CLI tidak ditemukan di PATH\"" +
+            "</ | DSML | parameter> " +
+            "< | DSML | parameter name=\"purpose\" string=\"true\">" +
+            "Memeriksa apakah colab CLI terpasang dan versinya" +
+            "</ | DSML | parameter> </ | DSML | invoke> </ | DSML | calls>"
+
+        val split = ToolCallParser.split(text)
+
+        assertEquals("Cek dulu ya.", split.visibleText)
+        assertFalse(split.malformed)
+        assertFalse(split.incomplete)
+        assertEquals("termux_run", split.call?.name)
+        assertEquals(
+            "command -v colab && colab --version 2>&1 | head -5 || echo \"colab CLI tidak ditemukan di PATH\"",
+            split.call?.command,
+        )
+        assertEquals(
+            "Memeriksa apakah colab CLI terpasang dan versinya",
+            split.call?.purpose,
+        )
+    }
+
+    @Test
+    fun `parses full-width DeepSeek DSML image_generate with numeric steps`() {
+        val text = """
+            Membuat gambar.
+            <｜DSML｜calls>
+            <｜DSML｜invoke name="image_generate">
+            <｜DSML｜parameter name="prompt" string="true">a minimalist desk setup</｜DSML｜parameter>
+            <｜DSML｜parameter name="steps" string="false">20</｜DSML｜parameter>
+            <｜DSML｜parameter name="size" string="true">1024x1024</｜DSML｜parameter>
+            </｜DSML｜invoke>
+            </｜DSML｜calls>
+        """.trimIndent()
+
+        val split = ToolCallParser.split(text)
+
+        assertEquals("Membuat gambar.", split.visibleText)
+        assertFalse(split.malformed)
+        assertEquals("image_generate", split.call?.name)
+        assertEquals("a minimalist desk setup", split.call?.prompt)
+        assertEquals(20, split.call?.steps)
+        assertEquals("1024x1024", split.call?.imageSize)
+    }
+
+    @Test
+    fun `hides incomplete streaming DeepSeek DSML block`() {
+        val text = "Sebentar...\n< | DSML | calls> < | DSML | invoke name=\"termux_run\"> " +
+            "< | DSML | parameter name=\"command\" string=\"true\">ls"
+
+        val split = ToolCallParser.split(text)
+
+        assertNull(split.call)
+        assertTrue(split.incomplete)
+        assertTrue(split.malformed)
+        assertEquals("Sebentar...", split.visibleText)
+    }
+
+    @Test
+    fun `does not execute fenced DeepSeek DSML example`() {
+        val text = """
+            Contoh format DSML:
+
+            ```xml
+            < | DSML | calls>
+            < | DSML | invoke name="termux_run">
+            < | DSML | parameter name="command" string="true">rm -rf ~</ | DSML | parameter>
+            </ | DSML | invoke>
+            </ | DSML | calls>
+            ```
+        """.trimIndent()
+
+        val split = ToolCallParser.split(text)
+
+        assertNull(split.call)
+        assertFalse(split.hasBlock)
+        assertTrue(split.visibleText.contains("rm -rf ~"))
+    }
+
+    @Test
+    fun `rejects DeepSeek DSML web_fetch to localhost`() {
+        val text = "<｜DSML｜calls><｜DSML｜invoke name=\"web_fetch\">" +
+            "<｜DSML｜parameter name=\"url\" string=\"true\">http://127.0.0.1/secret</｜DSML｜parameter>" +
+            "</｜DSML｜invoke></｜DSML｜calls>"
+
+        val split = ToolCallParser.split(text)
+
+        assertNull(split.call)
+        assertTrue(split.malformed)
+        assertTrue(split.visibleText.isEmpty())
+    }
 }

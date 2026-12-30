@@ -118,7 +118,7 @@ object WebFetchClient {
                     instanceFollowRedirects = false
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
-                    setRequestProperty("User-Agent", "LocalMind/0.6.3 (+https://github.com/khafidzamrdn/localmind)")
+                    setRequestProperty("User-Agent", "LocalMind/0.6.4 (+https://github.com/khafidzamrdn/localmind)")
                     setRequestProperty("Accept", "text/plain, text/markdown, text/html, application/json;q=0.9, */*;q=0.5")
                 }
                 code = connection.responseCode
