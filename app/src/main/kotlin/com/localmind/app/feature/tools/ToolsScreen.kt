@@ -48,11 +48,13 @@ import com.localmind.app.core.ui.components.TechnicalDivider
 import com.localmind.app.core.ui.theme.LocalMindExtras
 import com.localmind.app.core.ui.theme.MonoIdStyle
 import com.localmind.app.core.ui.theme.MonoMetricStyle
+import com.localmind.app.core.util.formatFileSize
 
 @Composable
 fun ToolsScreen(
     viewModel: ToolsViewModel,
     onOpenWorkspace: () -> Unit,
+    onOpenMicroRuntime: () -> Unit,
     onOpenTermux: () -> Unit,
     onOpenProviders: () -> Unit,
     modifier: Modifier = Modifier,
@@ -61,6 +63,7 @@ fun ToolsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val grant by viewModel.workspaceGrant.collectAsStateWithLifecycle()
     val termuxStatus by viewModel.termuxStatus.collectAsStateWithLifecycle()
+    val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
     val colabBusy by viewModel.colabBusy.collectAsStateWithLifecycle()
     val colabOutput by viewModel.colabOutput.collectAsStateWithLifecycle()
     val extras = LocalMindExtras.current
@@ -86,7 +89,10 @@ fun ToolsScreen(
     val termuxActive = settings.toolsEnabled && termuxStatus.ready
     val colabActive = settings.colab.enabled && termuxStatus.ready
 
-    LaunchedEffect(Unit) { viewModel.refreshTermuxStatus() }
+    LaunchedEffect(Unit) {
+        viewModel.refreshTermuxStatus()
+        viewModel.refreshMicroRuntimeStatus()
+    }
 
     OneUiCollapsingScaffold(
         title = "Tools",
@@ -151,6 +157,80 @@ fun ToolsScreen(
                     )
                     TextButton(onClick = onOpenWorkspace) {
                         Text(if (grant == null) "Choose folder →" else "Open Explorer →")
+                    }
+                }
+            }
+        }
+
+        // Micro Runtime (Alpine + PRoot, internal — Phase 1)
+        item(key = "micro-runtime-panel") {
+            PanelCard(
+                borderColor = if (microStatus.ready) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lm_terminal),
+                        contentDescription = null,
+                        tint = if (microStatus.ready) extras.success else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Micro Runtime (Alpine)", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "Alpine ${microStatus.alpineVersion ?: "3.25.1"} · PRoot arm64 · Phase 1",
+                            style = MonoMetricStyle,
+                            color = extras.mutedText,
+                        )
+                    }
+                    StatusBadge(
+                        text = microStatus.headline,
+                        color = when {
+                            microStatus.ready -> extras.success
+                            !microStatus.abiSupported || !microStatus.binaries.ready -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "PRoot binaries",
+                    value = "${microStatus.binaries.presentCount}/4 " +
+                        if (microStatus.binaries.ready) "READY" else "MISSING",
+                    valueColor = if (microStatus.binaries.ready) extras.success else MaterialTheme.colorScheme.error,
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Rootfs storage",
+                    value = if (microStatus.installed) formatFileSize(microStatus.rootfsBytes) else "—",
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Shell",
+                    value = when {
+                        !microStatus.installed -> "—"
+                        microStatus.hasBash -> "bash"
+                        else -> "busybox sh"
+                    },
+                )
+                TechnicalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Isolated · /workspace · no Termux needed",
+                        style = MonoMetricStyle,
+                        color = extras.mutedText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onOpenMicroRuntime) {
+                        Text("Open Console →")
                     }
                 }
             }

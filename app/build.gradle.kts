@@ -13,8 +13,8 @@ android {
         applicationId = "com.localmind.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.6.5"
+        versionCode = 16
+        versionName = "0.6.6"
 
         ndk {
             // The bundled llama.cpp build is produced for 64-bit ARM only.
@@ -81,6 +81,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }

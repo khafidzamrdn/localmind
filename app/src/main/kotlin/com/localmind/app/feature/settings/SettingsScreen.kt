@@ -88,7 +88,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.6.5" }
+        }.getOrNull().orEmpty().ifBlank { "0.6.6" }
     }
 
     var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }

@@ -66,6 +66,8 @@ import com.localmind.app.feature.projects.ProjectsScreen
 import com.localmind.app.feature.projects.ProjectsViewModel
 import com.localmind.app.feature.providers.ProvidersScreen
 import com.localmind.app.feature.providers.ProvidersViewModel
+import com.localmind.app.feature.runtime.MicroRuntimeConsoleScreen
+import com.localmind.app.feature.runtime.MicroRuntimeConsoleViewModel
 import com.localmind.app.feature.settings.SettingsScreen
 import com.localmind.app.feature.settings.SettingsViewModel
 import com.localmind.app.feature.termux.TermuxConsoleScreen
@@ -184,6 +186,7 @@ fun MainScreen() {
                                     settingsRepository = app.container.settingsRepository,
                                     workspaceRepository = app.container.workspaceRepository,
                                     termuxBridge = app.container.termuxBridge,
+                                    microRuntimeManager = app.container.microRuntimeManager,
                                 )
                             }
                         }
@@ -192,6 +195,7 @@ fun MainScreen() {
                     ToolsScreen(
                         viewModel = toolsViewModel,
                         onOpenWorkspace = { navController.navigate(PROJECTS_ROUTE) },
+                        onOpenMicroRuntime = { navController.navigate(MICRO_RUNTIME_CONSOLE_ROUTE) },
                         onOpenTermux = { navController.navigate(TERMUX_CONSOLE_ROUTE) },
                         onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
                     )
@@ -292,6 +296,21 @@ fun MainScreen() {
                         onBack = { navController.popBackStack() },
                     )
                 }
+
+                composable(MICRO_RUNTIME_CONSOLE_ROUTE) {
+                    val factory = remember(app) {
+                        viewModelFactory {
+                            initializer {
+                                MicroRuntimeConsoleViewModel(runtimeManager = app.container.microRuntimeManager)
+                            }
+                        }
+                    }
+                    val runtimeViewModel: MicroRuntimeConsoleViewModel = viewModel(factory = factory)
+                    MicroRuntimeConsoleScreen(
+                        viewModel = runtimeViewModel,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
             }
 
             // Floating Frosted Bottom Dock: TechnicalNowBar (non-Chat only) + One UI Bottom Nav
@@ -350,7 +369,7 @@ private fun OneUiBottomBar(
         ) {
             Destination.entries.forEach { destination ->
                 val selected = currentRoute == destination.route ||
-                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == TERMUX_CONSOLE_ROUTE)) ||
+                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == TERMUX_CONSOLE_ROUTE || currentRoute == MICRO_RUNTIME_CONSOLE_ROUTE)) ||
                     (destination == Destination.Models && currentRoute == API_PROVIDERS_ROUTE)
                 val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 val interactionSource = remember { MutableInteractionSource() }
@@ -408,3 +427,4 @@ private fun NavHostController.navigateToTab(destination: Destination) {
 private const val PROJECTS_ROUTE = "projects"
 private const val API_PROVIDERS_ROUTE = "api-providers"
 private const val TERMUX_CONSOLE_ROUTE = "termux-console"
+private const val MICRO_RUNTIME_CONSOLE_ROUTE = "micro-runtime-console"

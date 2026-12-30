@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.repository.SettingsRepository
+import com.localmind.app.core.runtime.MicroRuntimeManager
+import com.localmind.app.core.runtime.MicroRuntimeStatus
 import com.localmind.app.core.termux.TermuxBridge
 import com.localmind.app.core.termux.TermuxRunResult
 import com.localmind.app.core.termux.TermuxStatus
@@ -21,6 +23,7 @@ class ToolsViewModel(
     private val settingsRepository: SettingsRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val termuxBridge: TermuxBridge,
+    private val microRuntimeManager: MicroRuntimeManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -32,6 +35,9 @@ class ToolsViewModel(
     private val _termuxStatus = MutableStateFlow(termuxBridge.status())
     val termuxStatus: StateFlow<TermuxStatus> = _termuxStatus.asStateFlow()
 
+    private val _microRuntimeStatus = MutableStateFlow(microRuntimeManager.status())
+    val microRuntimeStatus: StateFlow<MicroRuntimeStatus> = _microRuntimeStatus.asStateFlow()
+
     private val _colabBusy = MutableStateFlow(false)
     val colabBusy: StateFlow<Boolean> = _colabBusy.asStateFlow()
 
@@ -40,6 +46,10 @@ class ToolsViewModel(
 
     fun refreshTermuxStatus() {
         _termuxStatus.value = termuxBridge.status()
+    }
+
+    fun refreshMicroRuntimeStatus() {
+        _microRuntimeStatus.value = microRuntimeManager.status()
     }
 
     fun setWorkspaceToolsEnabled(enabled: Boolean) {

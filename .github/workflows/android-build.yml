@@ -34,6 +34,9 @@ jobs:
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Verify PRoot binary checksums
+        run: sha256sum -c scripts/proot-binaries.sha256
+
       - name: Prepare persistent keystore
         id: keystore
         env:

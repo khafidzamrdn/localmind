@@ -72,6 +72,10 @@ class AppContainer(context: Context) {
 
     val termuxBridge: TermuxBridge by lazy { TermuxBridge(appContext) }
 
+    val microRuntimeManager: com.localmind.app.core.runtime.MicroRuntimeManager by lazy {
+        com.localmind.app.core.runtime.MicroRuntimeManager(appContext)
+    }
+
     /**
      * llama.cpp is used when its shared library is packaged for the device
      * ABI and can be loaded. On unsupported builds (for example 32-bit

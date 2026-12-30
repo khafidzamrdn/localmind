@@ -7,6 +7,11 @@
       API key. Local GGUF models never send data over the network.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Lets Micro Runtime's DnsSync read the active network DNS servers via
+      ConnectivityManager.getLinkProperties() to populate Alpine /etc/resolv.conf.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!--
       Lets LocalMind hand explicit commands to Termux. The permission is granted
@@ -32,6 +37,7 @@
     <application
         android:name=".LocalMindApplication"
         android:allowBackup="true"
+        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
