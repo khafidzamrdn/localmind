@@ -175,7 +175,7 @@ fun MainScreen() {
                     ModelsScreen(
                         viewModel = modelsViewModel,
                         onManageProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
-                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) },
+                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) { launchSingleTop = true } },
                     )
                 }
 
@@ -197,7 +197,7 @@ fun MainScreen() {
                         onOpenWorkspace = { navController.navigate(PROJECTS_ROUTE) },
                         onOpenMicroRuntime = { navController.navigate(MICRO_RUNTIME_CONSOLE_ROUTE) },
                         onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
-                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) },
+                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) { launchSingleTop = true } },
                     )
                 }
 
@@ -294,6 +294,25 @@ fun MainScreen() {
                     MicroRuntimeConsoleScreen(
                         viewModel = runtimeViewModel,
                         onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(COLAB_STUDIO_ROUTE) {
+                    val factory = remember(app) {
+                        viewModelFactory {
+                            initializer {
+                                ColabStudioViewModel(
+                                    settingsRepository = app.container.settingsRepository,
+                                    microRuntimeManager = app.container.microRuntimeManager,
+                                )
+                            }
+                        }
+                    }
+                    val colabStudioViewModel: ColabStudioViewModel = viewModel(factory = factory)
+                    ColabStudioScreen(
+                        viewModel = colabStudioViewModel,
+                        onBack = { navController.popBackStack() },
+                        onOpenTools = { navController.navigateToTab(Destination.Tools) },
                     )
                 }
             }
