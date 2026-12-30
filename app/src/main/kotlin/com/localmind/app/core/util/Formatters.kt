@@ -27,6 +27,12 @@ fun formatTokenCount(tokens: Int): String = when {
     else -> "${tokens / 1000}k"
 }
 
+/** Formats binary context window limits cleanly (e.g. 4096 -> "4k", 8192 -> "8k"). */
+fun formatContextLimit(tokens: Int): String = when {
+    tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}k"
+    else -> formatTokenCount(tokens)
+}
+
 /** One-line title derived from the first user message. */
 fun deriveConversationTitle(text: String, maxLength: Int = 48): String {
     val firstLine = text.lineSequence()

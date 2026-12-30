@@ -121,9 +121,44 @@ val MonoLogStyle = TextStyle(
 
 /** Crisp uppercase section overline style. */
 val SectionOverlineStyle = TextStyle(
-    fontFamily = FontFamily.Monospace,
-    fontWeight = FontWeight.Medium,
-    fontSize = 10.5.sp,
-    lineHeight = 14.sp,
-    letterSpacing = 0.7.sp,
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 12.sp,
+    lineHeight = 16.sp,
+    letterSpacing = 0.2.sp,
 )
+
+/** One UI large extended collapsing page header. */
+val HeaderExtendedStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Light,
+    fontSize = 32.sp,
+    lineHeight = 38.sp,
+    letterSpacing = (-0.6).sp,
+)
+
+/** One UI compact sticky header title when scrolled. */
+val HeaderCollapsedStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.SemiBold,
+    fontSize = 19.sp,
+    lineHeight = 24.sp,
+    letterSpacing = (-0.2).sp,
+)
+
+/** One UI preference row title. */
+val PreferenceTitleStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Medium,
+    fontSize = 15.sp,
+    lineHeight = 20.sp,
+)
+
+/** One UI preference row summary. */
+val PreferenceSummaryStyle = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Normal,
+    fontSize = 12.5.sp,
+    lineHeight = 17.sp,
+)
+

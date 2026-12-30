@@ -570,18 +570,16 @@ private fun ContextUsageBar(used: Int, total: Int, fraction: Float) {
             .fillMaxWidth()
             .padding(horizontal = 18.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier
-                .weight(1f)
-                .height(3.dp),
+        com.localmind.app.core.ui.components.MetricBar(
+            fraction = fraction,
             color = if (fraction > 0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            height = 3.dp,
+            modifier = Modifier.weight(1f),
         )
         Text(
-            text = "${formatTokenCount(used)} / ${formatTokenCount(total)} ctx",
+            text = "${formatTokenCount(used)} / ${com.localmind.app.core.util.formatContextLimit(total)} ctx",
             style = MonoMetricStyle,
             color = extras.mutedText,
         )
@@ -673,13 +671,13 @@ private fun EmptyChat(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = extras.glassCard,
             shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, extras.border),
+            border = BorderStroke(1.dp, extras.glassBorder),
             modifier = Modifier.size(56.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
-                com.localmind.app.core.ui.components.LocalMindMark(size = 30.dp)
+                LocalMindMark(size = 30.dp)
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -714,9 +712,9 @@ private fun EmptyChat(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onSuggestion(suggestion.prompt) },
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, extras.border.copy(alpha = 0.8f)),
+                    color = extras.glassCard,
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, extras.glassBorder),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

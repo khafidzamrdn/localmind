@@ -51,4 +51,14 @@ class FormattersTest {
         assertEquals("1.2k", formatTokenCount(1234))
         assertEquals("12k", formatTokenCount(12_300))
     }
+
+    @Test
+    fun `formats binary context limits cleanly`() {
+        assertEquals("2k", formatContextLimit(2048))
+        assertEquals("4k", formatContextLimit(4096))
+        assertEquals("8k", formatContextLimit(8192))
+        assertEquals("16k", formatContextLimit(16384))
+        assertEquals("32k", formatContextLimit(32768))
+        assertEquals("512", formatContextLimit(512))
+    }
 }

@@ -92,4 +92,8 @@ class AppContainer(context: Context) {
     }
 
     val databaseFile: java.io.File get() = appContext.getDatabasePath(LocalMindDatabase.DATABASE_NAME)
+
+    val liveActivityHub: com.localmind.app.core.ui.components.LiveActivityHub by lazy {
+        com.localmind.app.core.ui.components.LiveActivityHub()
+    }
 }

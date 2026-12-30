@@ -4,11 +4,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
-/** Crisp Technical Modernism geometry (tight corners, zero consumer pill bloat). */
+/**
+ * Restrained One UI Technical geometry:
+ * - Console / log blocks stay crisp (10.dp)
+ * - Dialogs, bubbles & composer feel comfortable (18.dp)
+ * - Grouped section cards use restrained One UI rounding (20.dp)
+ */
 val LocalMindShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(6.dp),
-    medium = RoundedCornerShape(8.dp),
-    large = RoundedCornerShape(10.dp),
-    extraLarge = RoundedCornerShape(12.dp),
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(18.dp),
+    extraLarge = RoundedCornerShape(20.dp),
 )

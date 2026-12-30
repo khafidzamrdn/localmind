@@ -45,9 +45,9 @@ import com.localmind.app.core.ui.components.EmptyState
 import com.localmind.app.core.ui.components.KeyValueRow
 import com.localmind.app.core.ui.components.LogConsoleBlock
 import com.localmind.app.core.ui.components.MetricBar
+import com.localmind.app.core.ui.components.OneUiCollapsingScaffold
+import com.localmind.app.core.ui.components.OneUiSectionLabel
 import com.localmind.app.core.ui.components.PanelCard
-import com.localmind.app.core.ui.components.ScreenHeader
-import com.localmind.app.core.ui.components.ScreenSectionTitle
 import com.localmind.app.core.ui.components.StatusBadge
 import com.localmind.app.core.ui.components.TechnicalDivider
 import com.localmind.app.core.ui.theme.LocalMindExtras
@@ -110,21 +110,12 @@ fun ActivityScreen(
         ((memory.totalBytes - memory.availableBytes).toFloat() / memory.totalBytes.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = LocalMindSpacing.lg, end = LocalMindSpacing.lg, bottom = LocalMindSpacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(LocalMindSpacing.sm),
+    OneUiCollapsingScaffold(
+        title = "Activity",
+        subtitle = "Execution history & structured logs",
+        modifier = modifier,
+        bottomContentPadding = 160.dp,
     ) {
-        item(key = "header") {
-            ScreenHeader(
-                title = "Activity",
-                subtitle = "Execution logs & system status",
-                modifier = Modifier.padding(horizontal = 0.dp),
-            )
-        }
-
         // Counters strip
         item(key = "counts") {
             Row(horizontalArrangement = Arrangement.spacedBy(LocalMindSpacing.sm)) {
@@ -150,7 +141,7 @@ fun ActivityScreen(
         }
 
         // Live system status panel
-        item(key = "system-title") { ScreenSectionTitle("System status") }
+        item(key = "system-title") { OneUiSectionLabel("System status") }
         item(key = "system") {
             PanelCard {
                 KeyValueRow(
@@ -198,7 +189,7 @@ fun ActivityScreen(
         }
 
         // Filter row
-        item(key = "logs-title") { ScreenSectionTitle("Tool execution log (${filtered.size})") }
+        item(key = "logs-title") { OneUiSectionLabel("Tool execution log (${filtered.size})") }
         item(key = "filters") {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),

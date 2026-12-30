@@ -83,17 +83,20 @@ fun LocalMindMark(
     }
 }
 
-/** Flat Technical Modernism card with crisp 1dp hairline border and zero shadow. */
+/**
+ * One UI Technical grouped frosted glass card (20.dp radius, subtle translucent tint,
+ * crisp 1.dp specular border — lightweight across Android 10–15 mid-range devices).
+ */
 @Composable
 fun PanelCard(
     modifier: Modifier = Modifier,
-    borderColor: Color = LocalMindExtras.current.border,
-    backgroundColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    borderColor: Color = LocalMindExtras.current.glassBorder,
+    backgroundColor: Color = LocalMindExtras.current.glassCard,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         color = backgroundColor,
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.extraLarge,
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -101,7 +104,7 @@ fun PanelCard(
     }
 }
 
-/** Sharp rectangular monospace status badge (e.g. READY, RUNNING, APPROVAL, FAILED). */
+/** Restrained pill monospace status badge (e.g. READY, RUNNING, APPROVAL, FAILED). */
 @Composable
 fun StatusBadge(
     text: String,
@@ -110,7 +113,7 @@ fun StatusBadge(
 ) {
     Surface(
         color = color.copy(alpha = 0.14f),
-        shape = MaterialTheme.shapes.extraSmall,
+        shape = RoundedCornerShape(999.dp),
         modifier = modifier,
     ) {
         Text(
@@ -118,12 +121,12 @@ fun StatusBadge(
             style = MonoMetricStyle,
             color = color,
             maxLines = 1,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
         )
     }
 }
 
-/** Technical label + monospaced tabular value row. */
+/** Technical label + monospaced tabular value row inside a grouped One UI card. */
 @Composable
 fun KeyValueRow(
     label: String,
@@ -135,13 +138,13 @@ fun KeyValueRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
@@ -156,7 +159,7 @@ fun KeyValueRow(
     }
 }
 
-/** Crisp 4dp progress bar track for RAM, context usage, and model load progress. */
+/** Clean rounded progress bar track for RAM, context usage, and model load progress. */
 @Composable
 fun MetricBar(
     fraction: Float,
@@ -169,20 +172,20 @@ fun MetricBar(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(LocalMindExtras.current.borderSubtle, RoundedCornerShape(2.dp)),
+            .background(LocalMindExtras.current.borderSubtle, RoundedCornerShape(999.dp)),
     ) {
         if (clamped > 0f) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(clamped)
                     .height(height)
-                    .background(color, RoundedCornerShape(2.dp)),
+                    .background(color, RoundedCornerShape(999.dp)),
             )
         }
     }
 }
 
-/** Recessed monospaced log/output well for tool output, errors, and previews. */
+/** Recessed sharp (10.dp) monospaced log/output well for tool output, errors, and previews. */
 @Composable
 fun LogConsoleBlock(
     text: String,
@@ -192,7 +195,7 @@ fun LogConsoleBlock(
     Surface(
         color = LocalMindExtras.current.codeBackground,
         shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, LocalMindExtras.current.borderSubtle),
+        border = BorderStroke(1.dp, LocalMindExtras.current.border),
         modifier = modifier.fillMaxWidth(),
     ) {
         SelectionContainer {
@@ -216,9 +219,9 @@ fun SegmentedTabs(
 ) {
     val extras = LocalMindExtras.current
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.small,
-        border = BorderStroke(1.dp, extras.border),
+        color = extras.glassCard,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, extras.glassBorder),
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -228,11 +231,11 @@ fun SegmentedTabs(
                     modifier = Modifier
                         .weight(1f)
                         .background(
-                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                             else Color.Transparent,
                         )
                         .clickable { onSelect(index) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 9.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -248,10 +251,14 @@ fun SegmentedTabs(
     }
 }
 
+/** Subtle inset hairline divider matching One UI grouped list cards. */
 @Composable
-fun TechnicalDivider(modifier: Modifier = Modifier) {
+fun TechnicalDivider(
+    modifier: Modifier = Modifier,
+    insetHorizontal: Dp = 16.dp,
+) {
     HorizontalDivider(
-        modifier = modifier,
+        modifier = modifier.padding(horizontal = insetHorizontal),
         thickness = 1.dp,
         color = LocalMindExtras.current.borderSubtle,
     )

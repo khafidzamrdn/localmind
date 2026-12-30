@@ -61,9 +61,9 @@ fun ChatComposer(
     val extras = LocalMindExtras.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        border = BorderStroke(1.dp, extras.border.copy(alpha = 0.9f)),
+        color = extras.glassComposer,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, extras.glassBorder),
     ) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)) {
             if (attachments.isNotEmpty()) {

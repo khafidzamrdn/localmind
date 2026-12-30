@@ -117,7 +117,7 @@ private fun UserBubble(
         Surface(
             color = extras.userBubble,
             shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, extras.border),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
             modifier = Modifier.widthIn(max = 520.dp),
         ) {
             SelectionContainer {

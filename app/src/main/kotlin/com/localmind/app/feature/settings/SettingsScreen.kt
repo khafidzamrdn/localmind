@@ -61,8 +61,8 @@ import com.localmind.app.core.i18n.t
 import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.ui.components.ConfirmDialog
 import com.localmind.app.core.ui.components.InfoBanner
-import com.localmind.app.core.ui.components.ScreenHeader
-import com.localmind.app.core.ui.components.ScreenSectionTitle
+import com.localmind.app.core.ui.components.OneUiCollapsingScaffold
+import com.localmind.app.core.ui.components.OneUiSectionLabel
 import com.localmind.app.core.ui.components.StatusPill
 import com.localmind.app.core.ui.theme.LocalMindExtras
 import com.localmind.app.core.util.formatFileSize
@@ -88,7 +88,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.6.1" }
+        }.getOrNull().orEmpty().ifBlank { "0.6.2" }
     }
 
     var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
@@ -100,22 +100,13 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    OneUiCollapsingScaffold(
+        title = t(UiKey.settingsTitle),
+        subtitle = t(UiKey.settingsSubtitle),
+        modifier = modifier,
+        bottomContentPadding = 160.dp,
     ) {
-        item(key = "header") {
-            ScreenHeader(
-                title = t(UiKey.settingsTitle),
-                subtitle = t(UiKey.settingsSubtitle),
-                modifier = Modifier.padding(horizontal = 0.dp),
-            )
-        }
-
-        item(key = "appearance-title") { ScreenSectionTitle(t(UiKey.settingsAppearance)) }
+        item(key = "appearance-title") { OneUiSectionLabel(t(UiKey.settingsAppearance)) }
         item(key = "appearance") {
             SettingsCard {
                 Text(
@@ -141,7 +132,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "language-title") { ScreenSectionTitle(t(UiKey.settingsLanguage)) }
+        item(key = "language-title") { OneUiSectionLabel(t(UiKey.settingsLanguage)) }
         item(key = "language") {
             SettingsCard {
                 Text(
@@ -165,7 +156,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "model-title") { ScreenSectionTitle(t(UiKey.settingsModel)) }
+        item(key = "model-title") { OneUiSectionLabel(t(UiKey.settingsModel)) }
         item(key = "model") {
             SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +199,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "providers-title") { ScreenSectionTitle("API providers") }
+        item(key = "providers-title") { OneUiSectionLabel("API providers") }
         item(key = "providers") {
             SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +235,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "chat-title") { ScreenSectionTitle(t(UiKey.navChat)) }
+        item(key = "chat-title") { OneUiSectionLabel(t(UiKey.navChat)) }
         item(key = "chat") {
             SettingsCard {
                 Text(
@@ -279,7 +270,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "generation-title") { ScreenSectionTitle(t(UiKey.settingsGeneration)) }
+        item(key = "generation-title") { OneUiSectionLabel(t(UiKey.settingsGeneration)) }
         item(key = "generation") {
             SettingsCard {
                 SettingsSlider(
@@ -325,7 +316,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "context-title") { ScreenSectionTitle(t(UiKey.settingsContext)) }
+        item(key = "context-title") { OneUiSectionLabel(t(UiKey.settingsContext)) }
         item(key = "context") {
             SettingsCard {
                 Text(
@@ -356,7 +347,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "runtime-title") { ScreenSectionTitle(t(UiKey.settingsRuntime)) }
+        item(key = "runtime-title") { OneUiSectionLabel(t(UiKey.settingsRuntime)) }
         item(key = "runtime") {
             SettingsCard {
                 BackendRow(
@@ -452,7 +443,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "agent-title") { ScreenSectionTitle(t(UiKey.settingsAgent)) }
+        item(key = "agent-title") { OneUiSectionLabel(t(UiKey.settingsAgent)) }
         item(key = "agent") {
             SettingsCard {
                 PolicyRow(
@@ -665,7 +656,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "storage-title") { ScreenSectionTitle(t(UiKey.settingsStorage)) }
+        item(key = "storage-title") { OneUiSectionLabel(t(UiKey.settingsStorage)) }
         item(key = "storage") {
             SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -697,7 +688,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "backend-title") { ScreenSectionTitle("Backend") }
+        item(key = "backend-title") { OneUiSectionLabel("Backend") }
         item(key = "backend") {
             SettingsCard {
                 BackendRow(
@@ -753,7 +744,7 @@ fun SettingsScreen(
             }
         }
 
-        item(key = "about-title") { ScreenSectionTitle(t(UiKey.settingsAbout)) }
+        item(key = "about-title") { OneUiSectionLabel(t(UiKey.settingsAbout)) }
         item(key = "about") {
             SettingsCard {
                 Row(
@@ -779,7 +770,7 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Technical Workstation · L>_",
+                            text = "One UI Technical · L>_",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                             color = extras.mutedText,
                         )
@@ -803,7 +794,7 @@ fun SettingsScreen(
                 text = t(UiKey.settingsFooter),
                 style = MaterialTheme.typography.labelSmall,
                 color = extras.mutedText,
-                modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                modifier = Modifier.padding(top = 8.dp, start = 8.dp),
             )
         }
     }
@@ -825,13 +816,13 @@ fun SettingsScreen(
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
     val extras = LocalMindExtras.current
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, extras.border.copy(alpha = 0.8f)),
+        color = extras.glassCard,
+        shape = MaterialTheme.shapes.extraLarge,
+        border = BorderStroke(1.dp, extras.glassBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             content = content,
         )
     }

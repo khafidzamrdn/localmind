@@ -27,13 +27,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
 import com.localmind.app.core.ui.components.KeyValueRow
+import com.localmind.app.core.ui.components.OneUiCollapsingScaffold
+import com.localmind.app.core.ui.components.OneUiSectionLabel
 import com.localmind.app.core.ui.components.PanelCard
-import com.localmind.app.core.ui.components.ScreenHeader
-import com.localmind.app.core.ui.components.ScreenSectionTitle
 import com.localmind.app.core.ui.components.StatusBadge
 import com.localmind.app.core.ui.components.TechnicalDivider
 import com.localmind.app.core.ui.theme.LocalMindExtras
-import com.localmind.app.core.ui.theme.LocalMindSpacing
 import com.localmind.app.core.ui.theme.MonoIdStyle
 import com.localmind.app.core.ui.theme.MonoMetricStyle
 
@@ -55,25 +54,18 @@ fun ToolsScreen(
 
     LaunchedEffect(Unit) { viewModel.refreshTermuxStatus() }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(start = LocalMindSpacing.lg, end = LocalMindSpacing.lg, bottom = LocalMindSpacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(LocalMindSpacing.sm),
+    OneUiCollapsingScaffold(
+        title = "Tools",
+        subtitle = "Opt-in developer capabilities & approval gates",
+        modifier = modifier,
+        bottomContentPadding = 160.dp,
     ) {
-        item(key = "header") {
-            ScreenHeader(
-                title = "Tools",
-                subtitle = "Tool registry, permissions & execution policy",
-                modifier = Modifier.padding(horizontal = 0.dp),
-            )
-        }
+        item(key = "cap-title") { OneUiSectionLabel("Agent capabilities") }
 
         // Workspace File Tools
         item(key = "ws-panel") {
             PanelCard(
-                borderColor = if (workspaceActive) extras.success.copy(alpha = 0.45f) else extras.border,
+                borderColor = if (workspaceActive) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -237,7 +229,7 @@ fun ToolsScreen(
         }
 
         // Execution Policy
-        item(key = "policy-title") { ScreenSectionTitle("Execution policy") }
+        item(key = "policy-title") { OneUiSectionLabel("Execution policy") }
         item(key = "policy-panel") {
             PanelCard {
                 Row(

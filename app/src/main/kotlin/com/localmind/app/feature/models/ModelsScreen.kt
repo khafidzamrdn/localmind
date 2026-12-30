@@ -120,48 +120,47 @@ fun ModelsScreen(
     }
 
     Scaffold(
-        modifier = modifier.statusBarsPadding(),
-        containerColor = MaterialTheme.colorScheme.background,
+        modifier = modifier,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 112.dp),
+            )
+        },
     ) { padding ->
-        Column(
+        com.localmind.app.core.ui.components.OneUiCollapsingScaffold(
+            title = t(UiKey.navModels),
+            subtitle = "Local GGUF registry & opt-in API providers · ${viewModel.backendName}",
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),
-        ) {
-            ScreenHeader(
-                title = t(UiKey.navModels),
-                subtitle = "Local GGUF library · ${viewModel.backendName}",
-                actions = {
-                    FilledTonalButton(
-                        onClick = { importLauncher.launch(arrayOf("*/*")) },
-                        enabled = !isImporting,
-                    ) {
-                        if (isImporting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (isImporting) "Checking" else "Import")
+            bottomContentPadding = 160.dp,
+            actions = {
+                FilledTonalButton(
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    enabled = !isImporting,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                ) {
+                    if (isImporting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
                     }
-                },
-            )
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "api-providers-shortcut") {
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isImporting) "Checking" else "Import")
+                }
+            },
+        ) {
+            item(key = "api-providers-shortcut") {
                     com.localmind.app.core.ui.components.PanelCard {
                         Row(
                             modifier = Modifier
@@ -240,7 +239,10 @@ fun ModelsScreen(
                     }
                 } else {
                     item(key = "section") {
-                        ScreenSectionTitle(t(UiKey.modelsLibrary), modifier = Modifier.fillMaxWidth())
+                        com.localmind.app.core.ui.components.OneUiSectionLabel(
+                            t(UiKey.modelsLibrary),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     items(models, key = { it.id }) { model ->
                         val loaded = (runtimeState as? ModelRuntimeState.Loaded)?.modelId == model.id
@@ -279,7 +281,6 @@ fun ModelsScreen(
                 }
             }
         }
-    }
 
     detailsModel?.let { model ->
         ModelDetailsDialog(

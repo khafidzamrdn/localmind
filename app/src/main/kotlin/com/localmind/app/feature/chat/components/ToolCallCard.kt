@@ -98,9 +98,9 @@ fun ToolCallCard(
         else -> t(UiKey.chatToolRun)
     }
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        color = extras.glassCard,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, extras.border.copy(alpha = 0.9f)),
+        border = BorderStroke(1.dp, extras.glassBorder),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(10.dp)) {

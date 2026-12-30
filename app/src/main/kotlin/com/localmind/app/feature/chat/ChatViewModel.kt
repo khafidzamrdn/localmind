@@ -72,6 +72,7 @@ class ChatViewModel(
     private val remoteClient: RemoteProviderClient,
     private val controller: LocalInferenceController,
     private val termuxBridge: TermuxBridge,
+    private val liveActivityHub: com.localmind.app.core.ui.components.LiveActivityHub? = null,
 ) : ViewModel() {
 
     private val currentConversationId = MutableStateFlow<String?>(null)
@@ -137,6 +138,73 @@ class ChatViewModel(
     private var consecutiveFailures = 0
     private val executedCommands = mutableSetOf<String>()
     private var agentTurnRunning = false
+
+    init {
+        if (liveActivityHub != null) {
+            viewModelScope.launch {
+                kotlinx.coroutines.flow.combine(
+                    _status,
+                    settings,
+                    models,
+                    providers,
+                    _agentStep,
+                ) { st, cfg, modelList, providerList, step ->
+                    val isRemote = cfg.inferenceSource == InferenceSource.REMOTE
+                    val modelName = if (isRemote) {
+                        cfg.activeRemoteModelId
+                            ?: providerList.firstOrNull { it.id == cfg.activeProviderId }?.name
+                            ?: "API provider"
+                    } else {
+                        modelList.firstOrNull { it.id == cfg.activeModelId }?.displayName
+                            ?: engine.displayName
+                    }
+                    val stepSuffix = if (step > 0) " · step $step/$MAX_AGENT_STEPS" else ""
+                    when (st) {
+                        ChatStatus.Generating -> com.localmind.app.core.ui.components.LiveActivityState(
+                            title = modelName,
+                            badge = "streaming$stepSuffix",
+                            detail = if (isRemote) "Streaming response from remote API" else "Generating locally on CPU",
+                            targetRoute = "chat",
+                            actionLabel = "Stop",
+                            isSpinner = true,
+                            onStop = ::stopGeneration,
+                        )
+                        ChatStatus.Thinking -> com.localmind.app.core.ui.components.LiveActivityState(
+                            title = modelName,
+                            badge = "thinking$stepSuffix",
+                            detail = "Reasoning before answering in Chat",
+                            targetRoute = "chat",
+                            actionLabel = "Stop",
+                            isSpinner = true,
+                            onStop = ::stopGeneration,
+                        )
+                        ChatStatus.LoadingModel -> com.localmind.app.core.ui.components.LiveActivityState(
+                            title = modelName,
+                            badge = "loading model",
+                            detail = "Preparing weights for local inference",
+                            targetRoute = "models",
+                            actionLabel = "Cancel",
+                            isSpinner = true,
+                            onStop = ::stopGeneration,
+                        )
+                        ChatStatus.RunningTool -> com.localmind.app.core.ui.components.LiveActivityState(
+                            title = "Agent tool",
+                            badge = "running$stepSuffix",
+                            detail = "Executing tool call in background",
+                            targetRoute = "activity",
+                            actionLabel = "Stop",
+                            isWarning = true,
+                            isSpinner = true,
+                            onStop = ::stopGeneration,
+                        )
+                        ChatStatus.Idle, ChatStatus.Error -> null
+                    }
+                }.collect { activity ->
+                    liveActivityHub.update(activity)
+                }
+            }
+        }
+    }
 
     private fun resetAgentTurn() {
         agentSteps = 0
