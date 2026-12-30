@@ -15,6 +15,15 @@
     -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
+    <!--
+      Optional media read access used only to preview images saved by the
+      opt-in Colab Image Bridge into /sdcard/Pictures/LocalMind.
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
     <!-- targetSdk 35 requires package visibility for the Termux bridge. -->
     <queries>
         <package android:name="com.termux" />
@@ -50,6 +59,16 @@
         <receiver
             android:name=".core.termux.TermuxResultReceiver"
             android:exported="false" />
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

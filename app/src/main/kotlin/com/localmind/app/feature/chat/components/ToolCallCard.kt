@@ -4,15 +4,20 @@ import com.localmind.app.core.i18n.UiKey
 import com.localmind.app.core.i18n.t
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -77,6 +82,7 @@ fun ToolCallCard(
     val extras = LocalMindExtras.current
     val isFileTool = call != null && ToolRegistry.isFileTool(call.name)
     val iconRes = when {
+        call?.name == ToolRegistry.IMAGE_GENERATE -> R.drawable.ic_lm_image
         call?.name == ToolRegistry.WEB_FETCH -> R.drawable.ic_lm_globe
         isFileTool -> R.drawable.ic_lm_folder
         else -> R.drawable.ic_lm_terminal
@@ -88,12 +94,14 @@ fun ToolCallCard(
         ToolRegistry.FILE_WRITE -> "Write workspace file"
         ToolRegistry.FILE_DELETE -> "Delete workspace file"
         ToolRegistry.WEB_FETCH -> "Fetch web URL"
+        ToolRegistry.IMAGE_GENERATE -> "Generate image (Colab)"
         else -> t(UiKey.chatToolCommand)
     }
     val actionLabel = when (call?.name) {
         ToolRegistry.FILE_WRITE -> "Apply write"
         ToolRegistry.FILE_DELETE -> "Delete file"
         ToolRegistry.WEB_FETCH -> "Allow fetch"
+        ToolRegistry.IMAGE_GENERATE -> "Generate"
         ToolRegistry.FILE_READ, ToolRegistry.FILE_LIST, ToolRegistry.FILE_SEARCH -> "Allow"
         else -> t(UiKey.chatToolRun)
     }
@@ -241,6 +249,7 @@ fun ToolCallCard(
                             )
                             Text(
                                 text = when {
+                                    call?.name == ToolRegistry.IMAGE_GENERATE -> "Generating on Colab…"
                                     call?.name == ToolRegistry.WEB_FETCH -> "Fetching URL…"
                                     isFileTool -> "Running in workspace…"
                                     else -> "Running in Termux…"
@@ -275,6 +284,7 @@ fun ToolResultBubble(
 
     val data = remember(message.content) { ToolResultCodec.decode(message.content) }
     val resultIconRes = when {
+        data?.tool == ToolRegistry.IMAGE_GENERATE || !data?.imagePath.isNullOrBlank() -> R.drawable.ic_lm_image
         data?.command?.startsWith("http://", ignoreCase = true) == true ||
             data?.command?.startsWith("https://", ignoreCase = true) == true -> R.drawable.ic_lm_globe
         data?.command?.startsWith("file_", ignoreCase = true) == true -> R.drawable.ic_lm_folder
@@ -341,6 +351,11 @@ fun ToolResultBubble(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                if (!data.imagePath.isNullOrBlank()) {
+                    Spacer(Modifier.size(8.dp))
+                    GeneratedImagePreview(imagePath = data.imagePath)
+                }
 
                 val stdout = data.stdout.limitForDisplay()
                 if (stdout.isNotBlank()) {
@@ -412,6 +427,115 @@ fun ToolResultBubble(
         }
     }
 }
+
+@Composable
+private fun GeneratedImagePreview(imagePath: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val extras = LocalMindExtras.current
+    var viewerOpen by remember { mutableStateOf(false) }
+
+    val bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(initialValue = null, imagePath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            loadSampledBitmap(imagePath, maxDim = 1024)
+        }
+    }
+
+    if (bitmap == null) {
+        TerminalBlock(
+            text = "Image saved to $imagePath\nGrant image access in Tools → Colab Image Bridge to preview inline.",
+            tone = extras.mutedText,
+        )
+        return
+    }
+
+    val imageBitmap = remember(bitmap) { bitmap!!.asImageBitmap() }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, extras.glassBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { viewerOpen = true },
+    ) {
+        androidx.compose.foundation.Image(
+            bitmap = imageBitmap,
+            contentDescription = "Generated image",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 320.dp),
+        )
+    }
+
+    if (viewerOpen) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { viewerOpen = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.94f),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.Image(
+                        bitmap = imageBitmap,
+                        contentDescription = "Generated image preview",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    ) {
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    val file = java.io.File(imagePath)
+                                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                                        context,
+                                        "${context.packageName}.fileprovider",
+                                        file,
+                                    )
+                                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        type = "image/png"
+                                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(shareIntent, "Share generated image"),
+                                    )
+                                }
+                            },
+                        ) {
+                            Text("Share")
+                        }
+                        TextButton(onClick = { viewerOpen = false }) {
+                            Text("Close", color = androidx.compose.ui.graphics.Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun loadSampledBitmap(path: String, maxDim: Int): android.graphics.Bitmap? = runCatching {
+    val file = java.io.File(path)
+    if (!file.exists() || !file.canRead()) return@runCatching null
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+        sample *= 2
+    }
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+    android.graphics.BitmapFactory.decodeFile(path, opts)
+}.getOrNull()
 
 @Composable
 private fun TerminalBlock(text: String, tone: androidx.compose.ui.graphics.Color) {

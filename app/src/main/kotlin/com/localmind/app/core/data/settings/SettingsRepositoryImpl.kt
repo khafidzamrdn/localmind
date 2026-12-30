@@ -117,6 +117,16 @@ class SettingsRepositoryImpl(
         context.settingsDataStore.edit { prefs -> prefs[Keys.WEB_FETCH_ENABLED] = enabled }
     }
 
+    override suspend fun setColabSettings(colab: com.localmind.app.core.domain.model.ColabSettings) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.COLAB_ENABLED] = colab.enabled
+            prefs[Keys.COLAB_SESSION] = colab.sessionName
+            prefs[Keys.COLAB_GPU] = colab.gpu
+            prefs[Keys.COLAB_MODEL] = colab.modelId
+            prefs[Keys.COLAB_TIMEOUT_SECONDS] = colab.timeoutSeconds
+        }
+    }
+
     private fun Preferences.toSettings(): AppSettings {
         val defaults = AppSettings()
         return AppSettings(
@@ -137,6 +147,13 @@ class SettingsRepositoryImpl(
             toolsEnabled = this[Keys.AGENT_TOOLS_ENABLED] ?: defaults.toolsEnabled,
             agentAutoReadOnly = this[Keys.AGENT_AUTO_READ_ONLY] ?: defaults.agentAutoReadOnly,
             webFetchEnabled = this[Keys.WEB_FETCH_ENABLED] ?: defaults.webFetchEnabled,
+            colab = com.localmind.app.core.domain.model.ColabSettings(
+                enabled = this[Keys.COLAB_ENABLED] ?: defaults.colab.enabled,
+                sessionName = this[Keys.COLAB_SESSION] ?: defaults.colab.sessionName,
+                gpu = this[Keys.COLAB_GPU] ?: defaults.colab.gpu,
+                modelId = this[Keys.COLAB_MODEL] ?: defaults.colab.modelId,
+                timeoutSeconds = this[Keys.COLAB_TIMEOUT_SECONDS] ?: defaults.colab.timeoutSeconds,
+            ),
             generation = GenerationParams(
                 temperature = (this[Keys.TEMPERATURE] ?: defaults.generation.temperature.toFloat()).toDouble(),
                 topP = (this[Keys.TOP_P] ?: defaults.generation.topP.toFloat()).toDouble(),
@@ -176,5 +193,10 @@ class SettingsRepositoryImpl(
         val AGENT_TOOLS_ENABLED = booleanPreferencesKey("agent_tools_enabled")
         val AGENT_AUTO_READ_ONLY = booleanPreferencesKey("agent_auto_read_only")
         val WEB_FETCH_ENABLED = booleanPreferencesKey("web_fetch_enabled")
+        val COLAB_ENABLED = booleanPreferencesKey("colab_enabled")
+        val COLAB_SESSION = stringPreferencesKey("colab_session")
+        val COLAB_GPU = stringPreferencesKey("colab_gpu")
+        val COLAB_MODEL = stringPreferencesKey("colab_model")
+        val COLAB_TIMEOUT_SECONDS = intPreferencesKey("colab_timeout_seconds")
     }
 }

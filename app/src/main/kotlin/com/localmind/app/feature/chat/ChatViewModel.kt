@@ -481,6 +481,10 @@ class ChatViewModel(
             if (auto) return false
             return performWebFetchCall(conversationId, call, config)
         }
+        if (call.name == ToolRegistry.IMAGE_GENERATE) {
+            if (auto) return false
+            return performImageGenerateCall(conversationId, call, config)
+        }
 
         if (call.name != ToolRegistry.TERMUX_RUN) return false
         val command = call.command?.takeIf { it.isNotBlank() } ?: return false
@@ -723,6 +727,68 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun performImageGenerateCall(
+        conversationId: String,
+        call: com.localmind.app.core.tool.ToolCall,
+        config: AppSettings,
+    ): Boolean {
+        val colab = config.colab
+        if (!colab.enabled || !termuxBridge.status().ready) return false
+        val prompt = call.prompt?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+
+        val command = com.localmind.app.core.tool.ColabBridge.buildGenerateCommand(
+            sessionName = colab.sessionName,
+            gpu = colab.gpu,
+            modelId = colab.modelId,
+            prompt = prompt,
+            negativePrompt = call.negativePrompt,
+            size = call.imageSize,
+            steps = call.steps,
+        )
+        val timeoutMs = colab.timeoutSeconds.coerceIn(60, 600) * 1_000L
+
+        agentSteps++
+        _agentStep.value = agentSteps.coerceAtMost(MAX_AGENT_STEPS)
+        _toolRunning.value = true
+        _error.value = null
+        _status.value = ChatStatus.RunningTool
+
+        try {
+            val runResult = termuxBridge.run(
+                command = command,
+                timeoutMs = timeoutMs,
+                label = "LocalMind Colab Image (${colab.gpu})",
+            )
+            if (conversationRepository.getConversation(conversationId) == null) return false
+            val base = ToolResultCodec.fromRun(call, runResult, auto = false)
+            val imagePath = if (runResult is com.localmind.app.core.termux.TermuxRunResult.Completed && runResult.exitCode == 0) {
+                com.localmind.app.core.tool.ColabBridge.parseImagePath(runResult.stdout)
+            } else {
+                null
+            }
+            val resultObj = base.copy(
+                command = prompt,
+                imagePath = imagePath,
+                note = when {
+                    imagePath != null -> "Saved via Colab ${colab.gpu} (${colab.modelId}) → $imagePath"
+                    base.note != null -> base.note
+                    else -> null
+                },
+            )
+            consecutiveFailures = if (resultObj.status == ToolStatus.OK) 0 else consecutiveFailures + 1
+            addToolResult(
+                conversationId = conversationId,
+                content = ToolResultCodec.encode(resultObj),
+                status = MessageStatus.COMPLETE,
+                modelId = config.activeModelId,
+            )
+            return true
+        } finally {
+            _toolRunning.value = false
+            if (_status.value != ChatStatus.Error) _status.value = ChatStatus.Idle
+        }
+    }
+
     private fun canAutoContinue(): Boolean =
         agentSteps < MAX_AGENT_STEPS && consecutiveFailures < MAX_CONSECUTIVE_FAILURES
 
@@ -859,7 +925,9 @@ class ChatViewModel(
 
         _status.value = ChatStatus.Thinking
         val history = conversationRepository.getMessages(conversationId)
-        val termuxActive = config.toolsEnabled && termuxBridge.status().ready
+        val termuxStatus = termuxBridge.status()
+        val termuxActive = config.toolsEnabled && termuxStatus.ready
+        val colabActive = config.colab.enabled && termuxStatus.ready
         val grant = workspaceRepository.current()
         val workspaceActive = grant != null && grant.fileToolsEnabled
         val toolPrompt = ToolRegistry.buildSystemPrompt(
@@ -867,6 +935,9 @@ class ChatViewModel(
             workspaceEnabled = workspaceActive,
             workspaceName = grant?.displayName,
             webFetchEnabled = config.webFetchEnabled,
+            colabEnabled = colabActive,
+            colabGpu = config.colab.gpu,
+            colabModel = config.colab.modelId,
         )
         val systemPrompt = if (toolPrompt.isNotBlank()) {
             config.systemPrompt.trimEnd() + "\n\n" + toolPrompt.trim()

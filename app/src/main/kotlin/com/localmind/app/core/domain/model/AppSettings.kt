@@ -36,6 +36,15 @@ data class RuntimeDefaults(
     val lowMemory: Boolean = false,
 )
 
+/** Settings for the opt-in Google Colab text-to-image bridge via Termux (`google-colab-cli`). */
+data class ColabSettings(
+    val enabled: Boolean = false,
+    val sessionName: String = "localmind-img",
+    val gpu: String = "T4",
+    val modelId: String = "stabilityai/sdxl-turbo",
+    val timeoutSeconds: Int = 240,
+)
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val language: AppLanguage = AppLanguage.ENGLISH,
@@ -61,6 +70,8 @@ data class AppSettings(
     val agentAutoReadOnly: Boolean = true,
     /** Opt-in web_fetch tool; every request always waits for explicit user approval. */
     val webFetchEnabled: Boolean = false,
+    /** Opt-in Google Colab text-to-image bridge via Termux (`google-colab-cli`). */
+    val colab: ColabSettings = ColabSettings(),
 ) {
     companion object {
         val DEFAULT_SYSTEM_PROMPT = """

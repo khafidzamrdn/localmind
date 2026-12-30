@@ -20,6 +20,7 @@ object ToolRegistry {
     const val FILE_WRITE = "file_write"
     const val FILE_DELETE = "file_delete"
     const val WEB_FETCH = "web_fetch"
+    const val IMAGE_GENERATE = "image_generate"
 
     val FILE_TOOLS: Set<String> = setOf(
         FILE_LIST,
@@ -44,6 +45,7 @@ object ToolRegistry {
         workspaceEnabled = false,
         workspaceName = null,
         webFetchEnabled = false,
+        colabEnabled = false,
     )
 
     fun buildSystemPrompt(
@@ -51,8 +53,11 @@ object ToolRegistry {
         workspaceEnabled: Boolean,
         workspaceName: String? = null,
         webFetchEnabled: Boolean = false,
+        colabEnabled: Boolean = false,
+        colabGpu: String = "T4",
+        colabModel: String = "stabilityai/sdxl-turbo",
     ): String {
-        if (!termuxEnabled && !workspaceEnabled && !webFetchEnabled) return ""
+        if (!termuxEnabled && !workspaceEnabled && !webFetchEnabled && !colabEnabled) return ""
         val schemas = buildList {
             if (termuxEnabled) {
                 add(
@@ -82,11 +87,17 @@ object ToolRegistry {
                     """{"type":"function","function":{"name":"web_fetch","description":"Fetch a public HTTP/HTTPS web page or documentation URL and return cleaned plain text (max 4000 chars). Always requires explicit user approval.","parameters":{"type":"object","properties":{"url":{"type":"string","description":"Public http:// or https:// URL to read."},"purpose":{"type":"string","description":"One short sentence describing why this URL is needed."}},"required":["url"]}}}""",
                 )
             }
+            if (colabEnabled) {
+                add(
+                    """{"type":"function","function":{"name":"image_generate","description":"Generate a PNG image on the user's Google Colab GPU ($colabGpu) using Diffusers model '$colabModel' via Termux colab CLI. Always requires explicit user approval.","parameters":{"type":"object","properties":{"prompt":{"type":"string","description":"Detailed image prompt in English."},"negative_prompt":{"type":"string","description":"Optional things to avoid."},"size":{"type":"string","description":"Optional WxH size like 512x512, 768x768, or 1024x1024."},"steps":{"type":"integer","description":"Optional inference steps (1-50)."},"purpose":{"type":"string","description":"Short reason."}},"required":["prompt"]}}}""",
+                )
+            }
         }
 
         val example = when {
             workspaceEnabled -> """{"name": "file_list", "arguments": {"path": "", "purpose": "list files in the project root"}}"""
             termuxEnabled -> """{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}"""
+            colabEnabled -> """{"name": "image_generate", "arguments": {"prompt": "minimalist dark developer desk at night, soft blue light", "size": "512x512", "purpose": "generate requested image"}}"""
             else -> """{"name": "web_fetch", "arguments": {"url": "https://example.com", "purpose": "read documentation"}}"""
         }
 
@@ -102,6 +113,9 @@ object ToolRegistry {
             }
             if (webFetchEnabled) {
                 appendLine("web_fetch is available for reading public HTTP/HTTPS pages after user approval.")
+            }
+            if (colabEnabled) {
+                appendLine("image_generate is available via Google Colab CLI ($colabGpu · $colabModel) and always requires user approval.")
             }
             appendLine("You are provided with function signatures within <tools></tools> XML tags:")
             appendLine("<tools>")
@@ -124,6 +138,7 @@ object ToolRegistry {
             val writeDesc = buildList {
                 if (workspaceEnabled) add("file_write, file_delete")
                 if (webFetchEnabled) add("web_fetch")
+                if (colabEnabled) add("image_generate")
                 if (termuxEnabled) add("commands that modify the system")
             }
             if (writeDesc.isNotEmpty()) {
@@ -153,5 +168,6 @@ object ToolRegistry {
         FILE_WRITE,
         FILE_DELETE,
         WEB_FETCH,
+        IMAGE_GENERATE,
     )
 }

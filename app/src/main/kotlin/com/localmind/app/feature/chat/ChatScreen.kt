@@ -201,6 +201,8 @@ fun ChatScreen(
             "Deletes this file from your granted workspace. This cannot be undone."
         pendingToolCall.name == ToolRegistry.WEB_FETCH ->
             "Fetches public HTTP/HTTPS page text (max 4,000 chars). Local/private IPs are blocked."
+        pendingToolCall.name == ToolRegistry.IMAGE_GENERATE ->
+            "Runs on Colab ${settings.colab.gpu} (${settings.colab.modelId}) via Termux · timeout ${settings.colab.timeoutSeconds}s. Saves PNG to Pictures/LocalMind."
         ToolRegistry.isReadOnlyFileTool(pendingToolCall.name) ->
             if (settings.agentAutoReadOnly) "Read-only workspace action · may auto-run in smart mode."
             else "Read-only workspace action · waits for approval."

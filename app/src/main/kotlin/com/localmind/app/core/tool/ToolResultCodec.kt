@@ -27,6 +27,8 @@ data class ToolResultContent(
     val note: String? = null,
     /** True when the read-only policy approved this call without a tap. */
     val auto: Boolean = false,
+    /** Optional local image path produced by `image_generate`. */
+    val imagePath: String? = null,
 ) {
     val isSuccess: Boolean get() = status == ToolStatus.OK
 }
@@ -70,6 +72,10 @@ object ToolResultCodec {
                 append(',')
                 appendField("note", result.note)
             }
+            if (!result.imagePath.isNullOrBlank()) {
+                append(',')
+                appendField("image_path", result.imagePath)
+            }
             if (result.auto) {
                 append(',')
                 append("\"auto\":true")
@@ -98,6 +104,7 @@ object ToolResultCodec {
             stderr = obj["stderr"] as? String ?: "",
             note = obj["note"] as? String,
             auto = obj["auto"] as? Boolean ?: false,
+            imagePath = (obj["image_path"] as? String)?.takeIf { it.isNotBlank() },
         )
     }
 

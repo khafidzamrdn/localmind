@@ -12,14 +12,19 @@ data class ToolCall(
     val content: String? get() = arguments["content"] as? String
     val query: String? get() = arguments["query"] as? String
     val url: String? get() = arguments["url"] as? String
+    val prompt: String? get() = arguments["prompt"] as? String
+    val negativePrompt: String? get() = arguments["negative_prompt"] as? String
+    val imageSize: String? get() = arguments["size"] as? String
+    val steps: Int? get() = (arguments["steps"] as? Number)?.toInt()
     val purpose: String? get() = (arguments["purpose"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Short display label describing the target (command, path, query, or URL). */
+    /** Short display label describing the target (command, path, query, URL, or prompt). */
     fun targetSummary(): String = when (name) {
         ToolRegistry.TERMUX_RUN -> command.orEmpty()
         ToolRegistry.FILE_SEARCH -> query.orEmpty()
         ToolRegistry.FILE_LIST -> path?.takeIf { it.isNotBlank() } ?: "/"
         ToolRegistry.WEB_FETCH -> url.orEmpty()
+        ToolRegistry.IMAGE_GENERATE -> prompt.orEmpty()
         else -> path.orEmpty()
     }
 }
@@ -168,6 +173,10 @@ object ToolCallParser {
             ToolRegistry.WEB_FETCH -> {
                 val url = map["url"] as? String
                 if (!WebFetchClient.isAllowedUrlSyntax(url)) return null
+            }
+            ToolRegistry.IMAGE_GENERATE -> {
+                val prompt = (map["prompt"] as? String)?.trim()
+                if (prompt.isNullOrEmpty() || prompt.length > 1_000) return null
             }
         }
 
