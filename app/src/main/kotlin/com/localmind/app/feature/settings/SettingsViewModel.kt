@@ -17,8 +17,8 @@ import com.localmind.app.core.inference.DeviceMemory
 import com.localmind.app.core.inference.LocalInferenceController
 import com.localmind.app.core.inference.ResourceEstimator
 import com.localmind.app.core.i18n.AppLanguage
-import com.localmind.app.core.termux.TermuxBridge
-import com.localmind.app.core.termux.TermuxStatus
+import com.localmind.app.core.runtime.MicroRuntimeManager
+import com.localmind.app.core.runtime.MicroRuntimeStatus
 import com.localmind.app.core.workspace.WorkspaceGrant
 import com.localmind.app.core.workspace.WorkspaceRepository
 import java.io.File
@@ -40,7 +40,7 @@ class SettingsViewModel(
     private val databaseFile: File,
     private val resourceEstimator: ResourceEstimator,
     private val controller: LocalInferenceController,
-    private val termuxBridge: TermuxBridge,
+    private val microRuntimeManager: MicroRuntimeManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -61,8 +61,8 @@ class SettingsViewModel(
     private val _deviceMemory = MutableStateFlow(resourceEstimator.deviceMemory())
     val deviceMemory: StateFlow<DeviceMemory> = _deviceMemory.asStateFlow()
 
-    private val _termuxStatus = MutableStateFlow(termuxBridge.status())
-    val termuxStatus: StateFlow<TermuxStatus> = _termuxStatus.asStateFlow()
+    private val _microRuntimeStatus = MutableStateFlow(microRuntimeManager.status())
+    val microRuntimeStatus: StateFlow<MicroRuntimeStatus> = _microRuntimeStatus.asStateFlow()
 
     val backendName: String = controller.backendName
     val backendIsDemo: Boolean = controller.isDemo
@@ -84,7 +84,7 @@ class SettingsViewModel(
 
     fun refreshStorage() {
         _deviceMemory.value = resourceEstimator.deviceMemory()
-        _termuxStatus.value = termuxBridge.status()
+        _microRuntimeStatus.value = microRuntimeManager.status()
         viewModelScope.launch {
             _storageBytes.value = withContext(Dispatchers.IO) {
                 listOf(databaseFile, File("${databaseFile.path}-wal"), File("${databaseFile.path}-shm"))
@@ -136,8 +136,8 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setAgentAutoReadOnly(enabled) }
     }
 
-    fun refreshTermuxStatus() {
-        _termuxStatus.value = termuxBridge.status()
+    fun refreshMicroRuntimeStatus() {
+        _microRuntimeStatus.value = microRuntimeManager.status()
     }
 
     fun clearAllChats() {

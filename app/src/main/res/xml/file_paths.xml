@@ -6,4 +6,7 @@
     <files-path
         name="internal_generated"
         path="generated/" />
+    <files-path
+        name="runtime_workspace"
+        path="runtime/workspace/" />
 </paths>

@@ -1,10 +1,5 @@
 package com.localmind.app.feature.tools
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,12 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
+import com.localmind.app.core.runtime.RuntimePresets
 import com.localmind.app.core.tool.ColabBridge
 import com.localmind.app.core.ui.components.KeyValueRow
 import com.localmind.app.core.ui.components.LogConsoleBlock
@@ -55,42 +49,24 @@ fun ToolsScreen(
     viewModel: ToolsViewModel,
     onOpenWorkspace: () -> Unit,
     onOpenMicroRuntime: () -> Unit,
-    onOpenTermux: () -> Unit,
     onOpenProviders: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val grant by viewModel.workspaceGrant.collectAsStateWithLifecycle()
-    val termuxStatus by viewModel.termuxStatus.collectAsStateWithLifecycle()
     val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
     val colabBusy by viewModel.colabBusy.collectAsStateWithLifecycle()
     val colabOutput by viewModel.colabOutput.collectAsStateWithLifecycle()
     val extras = LocalMindExtras.current
 
-    val imagePermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_IMAGES
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
-    var hasImagePermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, imagePermission) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    val imagePermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted -> hasImagePermission = granted }
-
     var colabModelDraft by remember(settings.colab.modelId) { mutableStateOf(settings.colab.modelId) }
     var colabSessionDraft by remember(settings.colab.sessionName) { mutableStateOf(settings.colab.sessionName) }
 
     val workspaceActive = grant != null && grant!!.fileToolsEnabled
-    val termuxActive = settings.toolsEnabled && termuxStatus.ready
-    val colabActive = settings.colab.enabled && termuxStatus.ready
+    val shellActive = settings.toolsEnabled && microStatus.ready
+    val colabActive = settings.colab.enabled && microStatus.ready
 
     LaunchedEffect(Unit) {
-        viewModel.refreshTermuxStatus()
         viewModel.refreshMicroRuntimeStatus()
     }
 
@@ -162,10 +138,10 @@ fun ToolsScreen(
             }
         }
 
-        // Micro Runtime (Alpine + PRoot, internal — Phase 1)
+        // Micro Runtime (Alpine + PRoot, internal)
         item(key = "micro-runtime-panel") {
             PanelCard(
-                borderColor = if (microStatus.ready) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
+                borderColor = if (shellActive) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -174,27 +150,34 @@ fun ToolsScreen(
                     Icon(
                         painter = painterResource(R.drawable.ic_lm_terminal),
                         contentDescription = null,
-                        tint = if (microStatus.ready) extras.success else MaterialTheme.colorScheme.primary,
+                        tint = if (shellActive) extras.success else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Micro Runtime (Alpine)", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "Alpine ${microStatus.alpineVersion ?: "3.25.1"} · PRoot arm64 · Phase 1",
+                            text = "shell_run · Alpine ${microStatus.alpineVersion ?: "3.25.1"} · arm64",
                             style = MonoMetricStyle,
                             color = extras.mutedText,
                         )
                     }
-                    StatusBadge(
-                        text = microStatus.headline,
-                        color = when {
-                            microStatus.ready -> extras.success
-                            !microStatus.abiSupported || !microStatus.binaries.ready -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.primary
-                        },
+                    Switch(
+                        checked = settings.toolsEnabled,
+                        enabled = microStatus.ready || settings.toolsEnabled,
+                        onCheckedChange = viewModel::setShellToolsEnabled,
                     )
                 }
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Runtime status",
+                    value = microStatus.headline,
+                    valueColor = when {
+                        microStatus.ready -> extras.success
+                        !microStatus.abiSupported || !microStatus.binaries.ready -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.primary
+                    },
+                )
                 TechnicalDivider()
                 KeyValueRow(
                     label = "PRoot binaries",
@@ -204,17 +187,25 @@ fun ToolsScreen(
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Rootfs storage",
-                    value = if (microStatus.installed) formatFileSize(microStatus.rootfsBytes) else "—",
+                    label = "Shell / Presets",
+                    value = buildString {
+                        append(
+                            when {
+                                !microStatus.installed -> "—"
+                                microStatus.hasBash -> "bash"
+                                else -> "sh"
+                            },
+                        )
+                        val names = RuntimePresets.ALL
+                            .filter { it.id in microStatus.installedPresetIds }
+                            .joinToString(" · ") { it.name.substringBefore(' ') }
+                        if (names.isNotEmpty()) append(" ($names)")
+                    },
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Shell",
-                    value = when {
-                        !microStatus.installed -> "—"
-                        microStatus.hasBash -> "bash"
-                        else -> "busybox sh"
-                    },
+                    label = "Runtime disk",
+                    value = if (microStatus.installed) formatFileSize(microStatus.storage.totalBytes) else "—",
                 )
                 TechnicalDivider()
                 Row(
@@ -224,79 +215,13 @@ fun ToolsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Isolated · /workspace · no Termux needed",
+                        text = if (shellActive) "Agent shell_run active" else "Isolated · /workspace",
                         style = MonoMetricStyle,
                         color = extras.mutedText,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onOpenMicroRuntime) {
-                        Text("Open Console →")
-                    }
-                }
-            }
-        }
-
-        // Termux Shell Bridge
-        item(key = "termux-panel") {
-            PanelCard(
-                borderColor = if (termuxActive) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_lm_terminal),
-                        contentDescription = null,
-                        tint = if (termuxActive) extras.success else extras.mutedText,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Termux Shell Bridge", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "termux_run · ${termuxStatus.versionName ?: "not installed"}",
-                            style = MonoMetricStyle,
-                            color = extras.mutedText,
-                        )
-                    }
-                    Switch(
-                        checked = settings.toolsEnabled,
-                        enabled = termuxStatus.ready || settings.toolsEnabled,
-                        onCheckedChange = viewModel::setTermuxEnabled,
-                    )
-                }
-                TechnicalDivider()
-                KeyValueRow(
-                    label = "Bridge status",
-                    value = termuxStatus.headline,
-                    valueColor = when {
-                        termuxStatus.ready -> extras.success
-                        termuxStatus.installed -> extras.warning
-                        else -> extras.mutedText
-                    },
-                )
-                TechnicalDivider()
-                KeyValueRow(
-                    label = "RUN_COMMAND permission",
-                    value = if (termuxStatus.permissionGranted) "GRANTED" else "NOT GRANTED",
-                    valueColor = if (termuxStatus.permissionGranted) extras.success else extras.warning,
-                )
-                TechnicalDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (termuxActive) "Hard-block list enforced" else "Disabled by default",
-                        style = MonoMetricStyle,
-                        color = extras.mutedText,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onOpenTermux) {
-                        Text("Open Console →")
+                        Text("Console & Packages →")
                     }
                 }
             }
@@ -329,7 +254,7 @@ fun ToolsScreen(
                     }
                     Switch(
                         checked = settings.colab.enabled,
-                        enabled = termuxStatus.ready || settings.colab.enabled,
+                        enabled = microStatus.ready || settings.colab.enabled,
                         onCheckedChange = viewModel::setColabEnabled,
                     )
                 }
@@ -427,27 +352,11 @@ fun ToolsScreen(
                     }
 
                     Text(
-                        text = "Saves PNG to ${ColabBridge.OUTPUT_DIR} and caches the Diffusers pipeline in the Colab kernel. Always waits for manual tap approval.",
+                        text = "Saves PNG to ${ColabBridge.OUTPUT_DIR} inside Micro Runtime (no storage permission needed). " +
+                            "Install the Colab CLI preset from Micro Runtime Console if not installed yet.",
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )
-
-                    if (!hasImagePermission) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Allow photo read to preview generated PNGs inline.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = extras.warning,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { imagePermissionLauncher.launch(imagePermission) }) {
-                                Text("Grant access")
-                            }
-                        }
-                    }
 
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -455,15 +364,15 @@ fun ToolsScreen(
                     ) {
                         TextButton(
                             onClick = viewModel::runColabSetup,
-                            enabled = termuxStatus.ready && !colabBusy,
+                            enabled = microStatus.ready && !colabBusy,
                         ) { Text("Setup script") }
                         TextButton(
                             onClick = viewModel::checkColabStatus,
-                            enabled = termuxStatus.ready && !colabBusy,
+                            enabled = microStatus.ready && !colabBusy,
                         ) { Text("Check status") }
                         TextButton(
                             onClick = viewModel::stopColabSession,
-                            enabled = termuxStatus.ready && !colabBusy,
+                            enabled = microStatus.ready && !colabBusy,
                         ) {
                             Text("Stop GPU", color = MaterialTheme.colorScheme.error)
                         }

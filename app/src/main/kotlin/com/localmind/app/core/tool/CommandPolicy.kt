@@ -1,7 +1,7 @@
 package com.localmind.app.core.tool
 
 /**
- * Classifies a shell command before LocalMind hands it to Termux.
+ * Classifies a shell command before LocalMind runs it inside Micro Runtime.
  *
  * [Risk.AUTO_READ] is a deliberately small allowlist of read-only commands.
  * Everything else needs a manual tap, and a short list of catastrophic
@@ -33,7 +33,11 @@ object CommandPolicy {
         "basename", "dirname", "realpath", "readlink",
         "md5sum", "sha1sum", "sha256sum",
         "cut", "tr", "sort", "tree",
-        "getprop", "termux-info", "ps", "git",
+        "getprop", "apk", "ps", "git",
+    )
+
+    private val safeApkSubcommands = setOf(
+        "info", "list", "search", "version", "policy", "dot", "stats",
     )
 
     private val safeGitSubcommands = setOf(
@@ -105,6 +109,7 @@ object CommandPolicy {
             val flags = tokens.drop(1)
             when (executable) {
                 "git" -> if (!isSafeGit(tokens)) return Assessment(Risk.REVIEW)
+                "apk" -> if (!isSafeApk(tokens)) return Assessment(Risk.REVIEW)
                 "find" -> if (flags.any { flag -> unsafeFindFlags.any { flag.startsWith(it) } }) {
                     return Assessment(Risk.REVIEW)
                 }
@@ -147,6 +152,11 @@ object CommandPolicy {
         if (Regex("""(^|\s)&(\s|$)""").containsMatchIn(command)) return true
         if (command.contains('\u0000')) return true
         return false
+    }
+
+    private fun isSafeApk(tokens: List<String>): Boolean {
+        val subcommand = tokens.getOrNull(1)?.lowercase() ?: return false
+        return subcommand in safeApkSubcommands
     }
 
     private fun isSafeGit(tokens: List<String>): Boolean {

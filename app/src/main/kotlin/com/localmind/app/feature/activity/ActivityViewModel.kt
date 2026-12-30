@@ -11,7 +11,7 @@ import com.localmind.app.core.inference.DeviceMemory
 import com.localmind.app.core.inference.LocalInferenceController
 import com.localmind.app.core.inference.ModelRuntimeState
 import com.localmind.app.core.inference.ResourceEstimator
-import com.localmind.app.core.termux.TermuxBridge
+import com.localmind.app.core.runtime.MicroRuntimeManager
 import com.localmind.app.core.tool.ToolResultCodec
 import com.localmind.app.core.tool.ToolResultContent
 import com.localmind.app.core.tool.ToolStatus
@@ -51,7 +51,7 @@ class ActivityViewModel(
     workspaceRepository: WorkspaceRepository,
     private val resourceEstimator: ResourceEstimator,
     private val controller: LocalInferenceController,
-    private val termuxBridge: TermuxBridge,
+    private val microRuntimeManager: MicroRuntimeManager,
 ) : ViewModel() {
 
     val entries: StateFlow<List<ActivityLogEntry>> = conversationRepository.observeToolMessages(100)
@@ -82,13 +82,13 @@ class ActivityViewModel(
     private val _memory = MutableStateFlow(resourceEstimator.deviceMemory())
     val memory: StateFlow<DeviceMemory> = _memory.asStateFlow()
 
-    private val _termuxReady = MutableStateFlow(termuxBridge.status().ready)
-    val termuxReady: StateFlow<Boolean> = _termuxReady.asStateFlow()
+    private val _microRuntimeReady = MutableStateFlow(microRuntimeManager.status().ready)
+    val microRuntimeReady: StateFlow<Boolean> = _microRuntimeReady.asStateFlow()
 
     val backendName: String get() = controller.backendName
 
     fun refresh() {
         _memory.value = resourceEstimator.deviceMemory()
-        _termuxReady.value = termuxBridge.status().ready
+        _microRuntimeReady.value = microRuntimeManager.status().ready
     }
 }

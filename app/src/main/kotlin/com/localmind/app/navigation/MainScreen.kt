@@ -70,8 +70,6 @@ import com.localmind.app.feature.runtime.MicroRuntimeConsoleScreen
 import com.localmind.app.feature.runtime.MicroRuntimeConsoleViewModel
 import com.localmind.app.feature.settings.SettingsScreen
 import com.localmind.app.feature.settings.SettingsViewModel
-import com.localmind.app.feature.termux.TermuxConsoleScreen
-import com.localmind.app.feature.termux.TermuxConsoleViewModel
 import com.localmind.app.feature.tools.ToolsScreen
 import com.localmind.app.feature.tools.ToolsViewModel
 
@@ -142,7 +140,7 @@ fun MainScreen() {
                                     engine = app.container.inferenceEngine,
                                     remoteClient = app.container.remoteProviderClient,
                                     controller = app.container.inferenceController,
-                                    termuxBridge = app.container.termuxBridge,
+                                    microRuntimeManager = app.container.microRuntimeManager,
                                     liveActivityHub = app.container.liveActivityHub,
                                 )
                             }
@@ -185,7 +183,6 @@ fun MainScreen() {
                                 ToolsViewModel(
                                     settingsRepository = app.container.settingsRepository,
                                     workspaceRepository = app.container.workspaceRepository,
-                                    termuxBridge = app.container.termuxBridge,
                                     microRuntimeManager = app.container.microRuntimeManager,
                                 )
                             }
@@ -196,7 +193,6 @@ fun MainScreen() {
                         viewModel = toolsViewModel,
                         onOpenWorkspace = { navController.navigate(PROJECTS_ROUTE) },
                         onOpenMicroRuntime = { navController.navigate(MICRO_RUNTIME_CONSOLE_ROUTE) },
-                        onOpenTermux = { navController.navigate(TERMUX_CONSOLE_ROUTE) },
                         onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
                     )
                 }
@@ -212,7 +208,7 @@ fun MainScreen() {
                                     workspaceRepository = app.container.workspaceRepository,
                                     resourceEstimator = app.container.resourceEstimator,
                                     controller = app.container.inferenceController,
-                                    termuxBridge = app.container.termuxBridge,
+                                    microRuntimeManager = app.container.microRuntimeManager,
                                 )
                             }
                         }
@@ -234,7 +230,7 @@ fun MainScreen() {
                                     databaseFile = app.container.databaseFile,
                                     resourceEstimator = app.container.resourceEstimator,
                                     controller = app.container.inferenceController,
-                                    termuxBridge = app.container.termuxBridge,
+                                    microRuntimeManager = app.container.microRuntimeManager,
                                 )
                             }
                         }
@@ -244,7 +240,7 @@ fun MainScreen() {
                         viewModel = settingsViewModel,
                         onOpenModels = { navController.navigateToTab(Destination.Models) },
                         onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
-                        onOpenTermux = { navController.navigate(TERMUX_CONSOLE_ROUTE) },
+                        onOpenMicroRuntime = { navController.navigate(MICRO_RUNTIME_CONSOLE_ROUTE) },
                     )
                 }
 
@@ -278,21 +274,6 @@ fun MainScreen() {
                     val providersViewModel: ProvidersViewModel = viewModel(factory = factory)
                     ProvidersScreen(
                         viewModel = providersViewModel,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-
-                composable(TERMUX_CONSOLE_ROUTE) {
-                    val factory = remember(app) {
-                        viewModelFactory {
-                            initializer {
-                                TermuxConsoleViewModel(bridge = app.container.termuxBridge)
-                            }
-                        }
-                    }
-                    val termuxViewModel: TermuxConsoleViewModel = viewModel(factory = factory)
-                    TermuxConsoleScreen(
-                        viewModel = termuxViewModel,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -369,7 +350,7 @@ private fun OneUiBottomBar(
         ) {
             Destination.entries.forEach { destination ->
                 val selected = currentRoute == destination.route ||
-                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == TERMUX_CONSOLE_ROUTE || currentRoute == MICRO_RUNTIME_CONSOLE_ROUTE)) ||
+                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == MICRO_RUNTIME_CONSOLE_ROUTE)) ||
                     (destination == Destination.Models && currentRoute == API_PROVIDERS_ROUTE)
                 val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 val interactionSource = remember { MutableInteractionSource() }
@@ -426,5 +407,4 @@ private fun NavHostController.navigateToTab(destination: Destination) {
 
 private const val PROJECTS_ROUTE = "projects"
 private const val API_PROVIDERS_ROUTE = "api-providers"
-private const val TERMUX_CONSOLE_ROUTE = "termux-console"
 private const val MICRO_RUNTIME_CONSOLE_ROUTE = "micro-runtime-console"

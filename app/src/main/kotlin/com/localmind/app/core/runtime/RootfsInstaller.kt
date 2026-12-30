@@ -51,6 +51,40 @@ class RootfsInstaller(
 
     fun rootfsBytes(): Long = MiniTarExtractor.directorySizeBytesNoFollow(alpineDir)
 
+    fun storageInfo(): RuntimeStorageInfo {
+        val rootfs = if (isInstalled()) MiniTarExtractor.directorySizeBytesNoFollow(alpineDir) else 0L
+        val apkCache = MiniTarExtractor.directorySizeBytesNoFollow(File(alpineDir, "var/cache/apk")) +
+            MiniTarExtractor.directorySizeBytesNoFollow(File(alpineDir, "etc/apk/cache"))
+        val workspace = MiniTarExtractor.directorySizeBytesNoFollow(workspaceDir)
+        val temp = MiniTarExtractor.directorySizeBytesNoFollow(tmpDir) +
+            MiniTarExtractor.directorySizeBytesNoFollow(prootTmpDir) +
+            MiniTarExtractor.directorySizeBytesNoFollow(shmDir)
+        return RuntimeStorageInfo(
+            rootfsBytes = rootfs,
+            apkCacheBytes = apkCache,
+            workspaceBytes = workspace,
+            tempBytes = temp,
+        )
+    }
+
+    suspend fun clearCaches(): Long = withContext(Dispatchers.IO) {
+        val before = storageInfo()
+        val cacheDirs = listOf(
+            File(alpineDir, "var/cache/apk"),
+            File(alpineDir, "etc/apk/cache"),
+            tmpDir,
+            prootTmpDir,
+        )
+        cacheDirs.forEach { dir ->
+            if (dir.exists()) {
+                dir.listFiles()?.forEach { child -> MiniTarExtractor.deleteRecursivelyNoFollow(child) }
+            }
+            dir.mkdirs()
+        }
+        val after = storageInfo()
+        ((before.apkCacheBytes + before.tempBytes) - (after.apkCacheBytes + after.tempBytes)).coerceAtLeast(0L)
+    }
+
     fun ensureHostSupportDirs() {
         runtimeRoot.mkdirs()
         workspaceDir.mkdirs()
@@ -153,7 +187,7 @@ class RootfsInstaller(
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "LocalMind/0.6.6 (+https://github.com/khafidzamrdn/localmind)")
+                setRequestProperty("User-Agent", "LocalMind/0.7.0 (+https://github.com/khafidzamrdn/localmind)")
             }
             try {
                 val code = conn.responseCode

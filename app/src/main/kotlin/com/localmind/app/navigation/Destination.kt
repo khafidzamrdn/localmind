@@ -5,7 +5,7 @@ import com.localmind.app.R
 
 /**
  * Top-level workstation destinations mapped 1:1 to LocalMind's 5 areas.
- * Projects (Workspace Explorer), Termux Console, and API Providers are
+ * Projects (Workspace Explorer), Micro Runtime Console, and API Providers are
  * first-class sub-routes reachable in one tap.
  */
 enum class Destination(

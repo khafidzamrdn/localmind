@@ -24,7 +24,8 @@ import com.localmind.app.core.domain.repository.ConversationRepository
 import com.localmind.app.core.domain.repository.ModelRepository
 import com.localmind.app.core.domain.repository.ProviderRepository
 import com.localmind.app.core.domain.repository.SettingsRepository
-import com.localmind.app.core.termux.TermuxBridge
+import com.localmind.app.core.runtime.MicroRuntimeManager
+import com.localmind.app.core.runtime.RuntimeExecResult
 import com.localmind.app.core.tool.CommandPolicy
 import com.localmind.app.core.tool.ToolCallParser
 import com.localmind.app.core.tool.ToolRegistry
@@ -71,7 +72,7 @@ class ChatViewModel(
     private val engine: InferenceEngine,
     private val remoteClient: RemoteProviderClient,
     private val controller: LocalInferenceController,
-    private val termuxBridge: TermuxBridge,
+    private val microRuntimeManager: MicroRuntimeManager,
     private val liveActivityHub: com.localmind.app.core.ui.components.LiveActivityHub? = null,
 ) : ViewModel() {
 
@@ -346,6 +347,9 @@ class ChatViewModel(
     }
 
     fun stopGeneration() {
+        if (_toolRunning.value) {
+            microRuntimeManager.stopCurrent()
+        }
         cancelGeneration()
     }
 
@@ -443,8 +447,8 @@ class ChatViewModel(
         if (last.role != MessageRole.ASSISTANT) return null
         val call = ToolCallParser.split(last.content).call ?: return null
         return when {
-            call.name == ToolRegistry.TERMUX_RUN -> {
-                if (!config.toolsEnabled || !termuxBridge.status().ready) return null
+            call.name == ToolRegistry.SHELL_RUN -> {
+                if (!config.toolsEnabled || !microRuntimeManager.status().ready) return null
                 if (call.command.isNullOrBlank()) return null
                 last.id
             }
@@ -486,9 +490,9 @@ class ChatViewModel(
             return performImageGenerateCall(conversationId, call, config)
         }
 
-        if (call.name != ToolRegistry.TERMUX_RUN) return false
+        if (call.name != ToolRegistry.SHELL_RUN) return false
         val command = call.command?.takeIf { it.isNotBlank() } ?: return false
-        if (!config.toolsEnabled || !termuxBridge.status().ready) return false
+        if (!config.toolsEnabled || !microRuntimeManager.status().ready) return false
 
         val assessment = CommandPolicy.assess(command)
         if (assessment.blocked) {
@@ -519,10 +523,10 @@ class ChatViewModel(
 
         try {
             val content = try {
-                val result = termuxBridge.run(
+                val result = microRuntimeManager.run(
                     command = command,
-                    timeoutMs = TERMUX_TOOL_TIMEOUT_MS,
-                    label = call.purpose ?: "LocalMind tool",
+                    timeoutMs = SHELL_TOOL_TIMEOUT_MS,
+                    label = call.purpose ?: command,
                 )
                 ToolResultCodec.encode(ToolResultCodec.fromRun(call, result, auto = auto))
             } catch (cancelled: CancellationException) {
@@ -733,7 +737,7 @@ class ChatViewModel(
         config: AppSettings,
     ): Boolean {
         val colab = config.colab
-        if (!colab.enabled || !termuxBridge.status().ready) return false
+        if (!colab.enabled || !microRuntimeManager.status().ready) return false
         val prompt = call.prompt?.trim()?.takeIf { it.isNotEmpty() } ?: return false
 
         val command = com.localmind.app.core.tool.ColabBridge.buildGenerateCommand(
@@ -754,23 +758,30 @@ class ChatViewModel(
         _status.value = ChatStatus.RunningTool
 
         try {
-            val runResult = termuxBridge.run(
+            val runResult = microRuntimeManager.run(
                 command = command,
                 timeoutMs = timeoutMs,
-                label = "LocalMind Colab Image (${colab.gpu})",
+                label = "Colab Image (${colab.gpu})",
+                activityTitle = "Colab Image Bridge",
+                activityBadge = "generating",
             )
             if (conversationRepository.getConversation(conversationId) == null) return false
             val base = ToolResultCodec.fromRun(call, runResult, auto = false)
-            val imagePath = if (runResult is com.localmind.app.core.termux.TermuxRunResult.Completed && runResult.exitCode == 0) {
+            val guestImagePath = if (runResult is RuntimeExecResult.Completed && runResult.exitCode == 0) {
                 com.localmind.app.core.tool.ColabBridge.parseImagePath(runResult.stdout)
             } else {
                 null
+            }
+            val imagePath = guestImagePath?.let { path ->
+                runCatching {
+                    com.localmind.app.core.tool.ColabBridge.mapGuestPathToHost(path, microRuntimeManager.workspaceDir)
+                }.getOrNull()
             }
             val resultObj = base.copy(
                 command = prompt,
                 imagePath = imagePath,
                 note = when {
-                    imagePath != null -> "Saved via Colab ${colab.gpu} (${colab.modelId}) → $imagePath"
+                    imagePath != null -> "Saved via Colab ${colab.gpu} (${colab.modelId}) → $guestImagePath"
                     base.note != null -> base.note
                     else -> null
                 },
@@ -925,19 +936,20 @@ class ChatViewModel(
 
         _status.value = ChatStatus.Thinking
         val history = conversationRepository.getMessages(conversationId)
-        val termuxStatus = termuxBridge.status()
-        val termuxActive = config.toolsEnabled && termuxStatus.ready
-        val colabActive = config.colab.enabled && termuxStatus.ready
+        val microStatus = microRuntimeManager.status()
+        val shellActive = config.toolsEnabled && microStatus.ready
+        val colabActive = config.colab.enabled && microStatus.ready
         val grant = workspaceRepository.current()
         val workspaceActive = grant != null && grant.fileToolsEnabled
         val toolPrompt = ToolRegistry.buildSystemPrompt(
-            termuxEnabled = termuxActive,
+            shellEnabled = shellActive,
             workspaceEnabled = workspaceActive,
             workspaceName = grant?.displayName,
             webFetchEnabled = config.webFetchEnabled,
             colabEnabled = colabActive,
             colabGpu = config.colab.gpu,
             colabModel = config.colab.modelId,
+            installedTools = microStatus.installedToolLabels,
         )
         val systemPrompt = if (toolPrompt.isNotBlank()) {
             config.systemPrompt.trimEnd() + "\n\n" + toolPrompt.trim()
@@ -1057,7 +1069,7 @@ class ChatViewModel(
     }
 
     companion object {
-        const val TERMUX_TOOL_TIMEOUT_MS = 30_000L
+        const val SHELL_TOOL_TIMEOUT_MS = 60_000L
         const val MAX_AGENT_STEPS = 6
         const val MAX_CONSECUTIVE_FAILURES = 2
     }

@@ -6,16 +6,16 @@ import com.localmind.app.core.runtime.MicroRuntimeManager
 import com.localmind.app.core.runtime.MicroRuntimeStatus
 import com.localmind.app.core.runtime.RuntimeExecResult
 import com.localmind.app.core.runtime.RuntimeInstallProgress
+import com.localmind.app.core.runtime.RuntimePreset
+import com.localmind.app.core.util.formatFileSize
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * Manual test console for LocalMind Micro Runtime (Phase 1).
- *
- * No command runs automatically: the user installs Alpine and explicitly taps
- * Run for every command.
+ * Manual console, package preset installer, and storage manager for
+ * LocalMind Micro Runtime.
  */
 class MicroRuntimeConsoleViewModel(
     private val runtimeManager: MicroRuntimeManager,
@@ -32,6 +32,12 @@ class MicroRuntimeConsoleViewModel(
 
     private val _installError = MutableStateFlow<String?>(null)
     val installError: StateFlow<String?> = _installError.asStateFlow()
+
+    private val _installingPresetId = MutableStateFlow<String?>(null)
+    val installingPresetId: StateFlow<String?> = _installingPresetId.asStateFlow()
+
+    private val _cacheMessage = MutableStateFlow<String?>(null)
+    val cacheMessage: StateFlow<String?> = _cacheMessage.asStateFlow()
 
     private val _command = MutableStateFlow(DEFAULT_COMMAND)
     val command: StateFlow<String> = _command.asStateFlow()
@@ -62,11 +68,12 @@ class MicroRuntimeConsoleViewModel(
     }
 
     fun installAlpine() {
-        if (_installing.value || _running.value) return
+        if (_installing.value || _running.value || _installingPresetId.value != null) return
         viewModelScope.launch {
             _installing.value = true
             _installError.value = null
             _installProgress.value = null
+            _cacheMessage.value = null
             try {
                 runtimeManager.install { progress ->
                     _installProgress.value = progress
@@ -81,12 +88,44 @@ class MicroRuntimeConsoleViewModel(
         }
     }
 
+    fun installPreset(preset: RuntimePreset) {
+        if (_installing.value || _running.value || _installingPresetId.value != null) return
+        if (!_status.value.ready) return
+        viewModelScope.launch {
+            _installingPresetId.value = preset.id
+            _running.value = true
+            _result.value = null
+            _cacheMessage.value = null
+            try {
+                _result.value = runtimeManager.installPreset(preset)
+            } finally {
+                _installingPresetId.value = null
+                _running.value = false
+                refreshStatus()
+            }
+        }
+    }
+
+    fun clearCaches() {
+        if (_installing.value || _running.value) return
+        viewModelScope.launch {
+            val freed = runtimeManager.clearCaches()
+            _cacheMessage.value = if (freed > 0L) {
+                "Cleared ${formatFileSize(freed)} of cache."
+            } else {
+                "Cache is already clean."
+            }
+            refreshStatus()
+        }
+    }
+
     fun uninstallAlpine() {
         if (_installing.value) return
         viewModelScope.launch {
             runtimeManager.uninstall()
             _installProgress.value = null
             _installError.value = null
+            _cacheMessage.value = null
             _result.value = null
             refreshStatus()
         }
@@ -99,10 +138,12 @@ class MicroRuntimeConsoleViewModel(
         viewModelScope.launch {
             _running.value = true
             _result.value = null
+            _cacheMessage.value = null
             try {
                 _result.value = runtimeManager.run(
                     command = cmd,
                     timeoutMs = _timeoutSeconds.value * 1_000L,
+                    label = cmd,
                 )
             } finally {
                 _running.value = false
@@ -122,7 +163,7 @@ class MicroRuntimeConsoleViewModel(
         val QUICK_TESTS: List<Pair<String, String>> = listOf(
             "System info" to "uname -a && cat /etc/alpine-release && id && pwd",
             "apk update" to "apk update",
-            "Install bash" to "apk add --no-cache bash curl ca-certificates",
+            "Installed pkgs" to "apk info",
             "bash --version" to "bash --version",
             "DNS check" to "cat /etc/resolv.conf && nslookup alpinelinux.org",
             "Sleep 10s (test Stop)" to "echo start && sleep 10 && echo done",

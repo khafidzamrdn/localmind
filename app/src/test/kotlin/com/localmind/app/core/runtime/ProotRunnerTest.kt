@@ -52,9 +52,10 @@ class ProotRunnerTest {
         assertFalse(spec.argv.any { it.contains("databases") || it.contains("shared_prefs") || it.contains("datastore") })
         assertFalse(spec.argv.any { it == "/data/user/0/com.localmind.app" || it == "/data/data/com.localmind.app" })
 
-        // Guest environment must be cleared via env -i.
+        // Guest environment must be cleared via env -i and include /root/.local/bin for pip CLIs.
         assertTrue("/usr/bin/env" in spec.argv)
         assertTrue("-i" in spec.argv)
+        assertTrue(spec.argv.any { it.startsWith("PATH=/root/.local/bin:") })
         assertEquals("/bin/bash", spec.shellPath)
         assertEquals(listOf("/bin/bash", "-c", "echo hello"), spec.argv.takeLast(3))
 

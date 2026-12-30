@@ -85,15 +85,15 @@ class WorkspacePathValidatorTest {
 
     @Test
     fun buildsDynamicToolSystemPrompt() {
-        assertEquals("", ToolRegistry.buildSystemPrompt(termuxEnabled = false, workspaceEnabled = false))
-        val wsOnly = ToolRegistry.buildSystemPrompt(termuxEnabled = false, workspaceEnabled = true, workspaceName = "demo")
+        assertEquals("", ToolRegistry.buildSystemPrompt(shellEnabled = false, workspaceEnabled = false))
+        val wsOnly = ToolRegistry.buildSystemPrompt(shellEnabled = false, workspaceEnabled = true, workspaceName = "demo")
         assertTrue(wsOnly.contains("file_read"))
         assertTrue(wsOnly.contains("file_write"))
         assertTrue(wsOnly.contains("demo"))
-        assertFalse(wsOnly.contains("termux_run"))
+        assertFalse(wsOnly.contains("shell_run"))
 
-        val both = ToolRegistry.buildSystemPrompt(termuxEnabled = true, workspaceEnabled = true, workspaceName = "app")
-        assertTrue(both.contains("termux_run"))
+        val both = ToolRegistry.buildSystemPrompt(shellEnabled = true, workspaceEnabled = true, workspaceName = "app")
+        assertTrue(both.contains("shell_run"))
         assertTrue(both.contains("file_search"))
     }
 

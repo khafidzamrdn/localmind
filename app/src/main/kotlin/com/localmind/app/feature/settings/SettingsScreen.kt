@@ -73,7 +73,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onOpenModels: () -> Unit,
     onOpenProviders: () -> Unit,
-    onOpenTermux: () -> Unit,
+    onOpenMicroRuntime: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -83,12 +83,12 @@ fun SettingsScreen(
     val workspaceGrant by viewModel.workspaceGrant.collectAsStateWithLifecycle()
     val storageBytes by viewModel.storageBytes.collectAsStateWithLifecycle()
     val deviceMemory by viewModel.deviceMemory.collectAsStateWithLifecycle()
-    val termuxStatus by viewModel.termuxStatus.collectAsStateWithLifecycle()
+    val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
     val workspaceToolsActive = workspaceGrant?.fileToolsEnabled == true
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.6.6" }
+        }.getOrNull().orEmpty().ifBlank { "0.7.0" }
     }
 
     var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
@@ -543,14 +543,14 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    text = ToolRegistry.TERMUX_RUN_SUMMARY,
+                                    text = ToolRegistry.SHELL_RUN_SUMMARY,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = extras.mutedText,
                                 )
                             }
                             Switch(
                                 checked = settings.toolsEnabled,
-                                enabled = termuxStatus.ready || settings.toolsEnabled,
+                                enabled = microStatus.ready || settings.toolsEnabled,
                                 onCheckedChange = viewModel::setToolsEnabled,
                             )
                         }
@@ -584,41 +584,45 @@ fun SettingsScreen(
                         Spacer(Modifier.height(8.dp))
                         BackendRow(
                             t(UiKey.settingsTermuxStatus),
-                            termuxStatus.headline,
+                            microStatus.headline,
                             when {
-                                termuxStatus.ready -> MaterialTheme.colorScheme.secondary
-                                termuxStatus.installed -> extras.warning
+                                microStatus.ready -> MaterialTheme.colorScheme.secondary
+                                microStatus.binaries.ready -> extras.warning
                                 else -> extras.mutedText
                             },
                         )
                         BackendRow(
-                            t(UiKey.settingsVersion),
-                            termuxStatus.versionName ?: "—",
-                            if (termuxStatus.versionSupportsResults) {
+                            "Alpine",
+                            microStatus.alpineVersion ?: "Not installed",
+                            if (microStatus.installed) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
                                 extras.warning
                             },
                         )
                         BackendRow(
-                            t(UiKey.settingsTermuxPermission),
-                            if (termuxStatus.permissionGranted) t(UiKey.commonGranted) else t(UiKey.commonNotGranted),
-                            if (termuxStatus.permissionGranted) {
+                            "Shell",
+                            when {
+                                !microStatus.installed -> "—"
+                                microStatus.hasBash -> "/bin/bash"
+                                else -> "/bin/sh (busybox)"
+                            },
+                            if (microStatus.installed) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
-                                extras.warning
+                                extras.mutedText
                             },
                         )
                         Spacer(Modifier.height(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = onOpenTermux) { Text(t(UiKey.settingsOpenTermux)) }
+                            TextButton(onClick = onOpenMicroRuntime) { Text(t(UiKey.settingsOpenTermux)) }
                         }
-                        if (!termuxStatus.ready) {
+                        if (!microStatus.ready) {
                             Spacer(Modifier.height(6.dp))
                             InfoBanner(
                                 icon = Icons.Outlined.Terminal,
                                 tone = extras.warning,
-                                text = termuxStatus.summary,
+                                text = "Install Alpine Linux inside Micro Runtime to enable shell_run.",
                             )
                         }
                     }
@@ -632,12 +636,12 @@ fun SettingsScreen(
                                 "automatically; anything that writes, installs, deletes or uses the network " +
                                 "still waits for your approval. Blocked commands never run."
                         } else {
-                            "On. The model may propose one Termux command per reply. Every command waits " +
+                            "On. The model may propose one Micro Runtime command per reply. Every command waits " +
                                 "for your approval, and its output is added as a tool result."
                         }
                     } else {
-                        "Off. The model is not told about any tool. Turn this on to let it plan Termux " +
-                            "commands; approval rules still apply."
+                        "Off. Turn this on to let the model plan Linux commands inside LocalMind Micro Runtime; " +
+                            "approval rules still apply."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = extras.mutedText,

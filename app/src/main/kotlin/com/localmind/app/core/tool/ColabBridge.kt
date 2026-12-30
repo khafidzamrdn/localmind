@@ -1,23 +1,25 @@
 package com.localmind.app.core.tool
 
+import java.io.File
 import java.util.Base64
 
 /**
- * Builds safe, single-line Termux commands for driving `google-colab-cli`
- * (`colab new`, `colab exec`, `colab install`, `colab status`, `colab stop`)
+ * Builds safe, single-line Micro Runtime commands for driving `google-colab-cli`
+ * (`colab new`, `colab exec`, `colab status`, `colab stop`, `colab download`)
  * to generate text-to-image assets on a remote Colab GPU.
  *
  * Security notes:
  * - All prompt/model/session arguments are single-quote escaped for bash and
  *   passed to Python via `colab exec --env` rather than interpolated into code.
- * - Generated images are saved to `/sdcard/Pictures/LocalMind/` so Android
- *   Gallery sees them immediately and LocalMind can render them via BitmapFactory.
+ * - Generated images are saved to `/workspace/images/` inside Micro Runtime
+ *   (app-private `filesDir/runtime/workspace/images/`), so no external storage
+ *   permission is required to preview or share them.
  */
 object ColabBridge {
 
-    const val OUTPUT_DIR = "/sdcard/Pictures/LocalMind"
-    const val SCRIPT_DIR = "~/localmind-colab"
-    const val SCRIPT_PATH = "~/localmind-colab/generate.py"
+    const val OUTPUT_DIR = "/workspace/images"
+    const val SCRIPT_DIR = "/root/localmind-colab"
+    const val SCRIPT_PATH = "/root/localmind-colab/generate.py"
     const val IMAGE_MARKER = "LOCALMIND_IMAGE="
 
     val GPU_OPTIONS = listOf("T4", "L4", "A100", "CPU")
@@ -58,7 +60,26 @@ object ColabBridge {
             ?.takeIf { it.startsWith("/") && (it.endsWith(".png", true) || it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".webp", true)) }
     }
 
-    /** Quick health check command run inside Termux. */
+    /**
+     * Maps a guest `/workspace/...` image path to its real host path inside
+     * `filesDir/runtime/workspace/`, rejecting path traversal segments.
+     */
+    fun mapGuestPathToHost(guestPath: String, workspaceDir: File): String {
+        val trimmed = guestPath.trim()
+        if (!trimmed.startsWith("/workspace/")) return trimmed
+        val rel = trimmed.removePrefix("/workspace/").trimStart('/')
+        if (rel.isEmpty() || rel.split('/').any { it == ".." || it.isEmpty() }) {
+            throw SecurityException("Invalid workspace image path: $guestPath")
+        }
+        val canonicalRoot = workspaceDir.canonicalFile
+        val resolved = File(canonicalRoot, rel).canonicalFile
+        if (resolved.path != canonicalRoot.path && !resolved.path.startsWith("${canonicalRoot.path}/")) {
+            throw SecurityException("Workspace image path escapes root: $guestPath")
+        }
+        return resolved.absolutePath
+    }
+
+    /** Quick health check command run inside Micro Runtime. */
     fun statusCommand(sessionName: String): String {
         val session = shellQuote(sanitizeSessionName(sessionName))
         return "command -v colab && colab --version; echo '---'; colab status -s $session 2>&1 || true"
@@ -71,7 +92,7 @@ object ColabBridge {
     }
 
     /**
-     * Installs/refreshes `~/localmind-colab/generate.py` using base64 decoding
+     * Installs/refreshes `/root/localmind-colab/generate.py` using base64 decoding
      * so quoting cannot corrupt Python indentation or escapes.
      */
     fun setupCommand(): String {
@@ -80,11 +101,11 @@ object ColabBridge {
     }
 
     /**
-     * Builds the single-line command run in Termux:
-     * 1. Ensures `/sdcard/Pictures/LocalMind` and `generate.py` exist.
+     * Builds the single-line command run inside Micro Runtime:
+     * 1. Ensures `/workspace/images` and `generate.py` exist.
      * 2. Reuses or creates the named Colab session (`-s <name>`).
      * 3. Executes `generate.py` on Colab with `--env` arguments (pipeline stays cached in kernel RAM).
-     * 4. Downloads `/content/lm_out.png` to `/sdcard/Pictures/LocalMind/lm_<ts>.png` and prints `LOCALMIND_IMAGE=<path>`.
+     * 4. Downloads `/content/lm_out.png` to `/workspace/images/lm_<ts>.png` and prints `LOCALMIND_IMAGE=<path>`.
      */
     fun buildGenerateCommand(
         sessionName: String,
@@ -112,7 +133,7 @@ object ColabBridge {
         val qOut = shellQuote(localOut)
 
         return buildString {
-            append("test -f $SCRIPT_PATH || { echo 'Missing ~/localmind-colab/generate.py — tap Setup script in Tools first.' >&2; exit 2; }; ")
+            append("test -f $SCRIPT_PATH || { echo 'Missing $SCRIPT_PATH — tap Setup script in Tools first.' >&2; exit 2; }; ")
             append("mkdir -p $OUTPUT_DIR && ")
             append("(colab status -s $qSession >/dev/null 2>&1 || colab new -s $qSession$gpuFlag) && ")
             append("colab exec -s $qSession -f $SCRIPT_PATH ")

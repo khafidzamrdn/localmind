@@ -1,6 +1,6 @@
 package com.localmind.app.core.tool
 
-import com.localmind.app.core.termux.TermuxRunResult
+import com.localmind.app.core.runtime.RuntimeExecResult
 
 enum class ToolStatus(val label: String) {
     OK("ok"),
@@ -110,11 +110,11 @@ object ToolResultCodec {
 
     fun fromRun(
         call: ToolCall,
-        result: TermuxRunResult,
+        result: RuntimeExecResult,
         auto: Boolean = false,
     ): ToolResultContent {
         return when (result) {
-            is TermuxRunResult.Completed -> {
+            is RuntimeExecResult.Completed -> {
                 val stdout = truncate(result.stdout)
                 val stderr = truncate(result.stderr)
                 val notes = buildList {
@@ -137,7 +137,7 @@ object ToolResultCodec {
                 )
             }
 
-            is TermuxRunResult.Failed -> ToolResultContent(
+            is RuntimeExecResult.Failed -> ToolResultContent(
                 tool = call.name,
                 status = ToolStatus.ERROR,
                 command = call.command.orEmpty(),
@@ -146,12 +146,24 @@ object ToolResultCodec {
                 auto = auto,
             )
 
-            is TermuxRunResult.TimedOut -> ToolResultContent(
+            is RuntimeExecResult.TimedOut -> ToolResultContent(
                 tool = call.name,
                 status = ToolStatus.TIMEOUT,
                 command = call.command.orEmpty(),
-                note = "LocalMind stopped waiting after ${result.timeoutMs / 1000}s. ${result.hint.orEmpty()}"
+                stdout = truncate(result.stdout),
+                stderr = truncate(result.stderr),
+                note = "LocalMind stopped the command after ${result.timeoutMs / 1000}s. ${result.hint.orEmpty()}"
                     .trim(),
+                auto = auto,
+            )
+
+            is RuntimeExecResult.Cancelled -> ToolResultContent(
+                tool = call.name,
+                status = ToolStatus.CANCELLED,
+                command = call.command.orEmpty(),
+                stdout = truncate(result.stdout),
+                stderr = truncate(result.stderr),
+                note = "Stopped after ${result.durationMs / 1000}s.",
                 auto = auto,
             )
         }

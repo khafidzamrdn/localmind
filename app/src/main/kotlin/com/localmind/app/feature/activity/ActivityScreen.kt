@@ -70,7 +70,7 @@ fun ActivityScreen(
     val grant by viewModel.workspaceGrant.collectAsStateWithLifecycle()
     val runtime by viewModel.runtimeState.collectAsStateWithLifecycle()
     val memory by viewModel.memory.collectAsStateWithLifecycle()
-    val termuxReady by viewModel.termuxReady.collectAsStateWithLifecycle()
+    val microRuntimeReady by viewModel.microRuntimeReady.collectAsStateWithLifecycle()
 
     var filter by remember { mutableStateOf(ActivityFilter.ALL) }
     var expandedId by remember { mutableStateOf<Long?>(null) }
@@ -176,11 +176,11 @@ fun ActivityScreen(
                 }
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Workspace / Termux / Web",
+                    label = "Workspace / Runtime / Web",
                     value = buildString {
                         append(if (grant?.fileToolsEnabled == true) "WS:ON" else "WS:OFF")
                         append(" · ")
-                        append(if (settings.toolsEnabled && termuxReady) "TX:ON" else "TX:OFF")
+                        append(if (settings.toolsEnabled && microRuntimeReady) "RT:ON" else "RT:OFF")
                         append(" · ")
                         append(if (settings.webFetchEnabled) "WEB:ON" else "WEB:OFF")
                     },
@@ -220,7 +220,7 @@ fun ActivityScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Workspace file actions, Termux commands, and web fetches appear here automatically with stdout, stderr, and exit codes.",
+                            text = "Workspace file actions, Micro Runtime commands, and web fetches appear here automatically with stdout, stderr, and exit codes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = extras.mutedText,
                         )

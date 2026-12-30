@@ -55,6 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
 import com.localmind.app.core.runtime.AlpineReleaseSpec
 import com.localmind.app.core.runtime.RuntimeExecResult
+import com.localmind.app.core.runtime.RuntimePresets
 import com.localmind.app.core.ui.components.KeyValueRow
 import com.localmind.app.core.ui.components.LogConsoleBlock
 import com.localmind.app.core.ui.components.OneUiSectionLabel
@@ -77,6 +78,8 @@ fun MicroRuntimeConsoleScreen(
     val installing by viewModel.installing.collectAsStateWithLifecycle()
     val installProgress by viewModel.installProgress.collectAsStateWithLifecycle()
     val installError by viewModel.installError.collectAsStateWithLifecycle()
+    val installingPresetId by viewModel.installingPresetId.collectAsStateWithLifecycle()
+    val cacheMessage by viewModel.cacheMessage.collectAsStateWithLifecycle()
     val command by viewModel.command.collectAsStateWithLifecycle()
     val timeoutSeconds by viewModel.timeoutSeconds.collectAsStateWithLifecycle()
     val running by viewModel.running.collectAsStateWithLifecycle()
@@ -150,7 +153,7 @@ fun MicroRuntimeConsoleScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Alpine Linux ARM64 · PRoot headless console",
+                        text = "Alpine Linux ARM64 · PRoot internal runtime",
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                     )
@@ -166,7 +169,7 @@ fun MicroRuntimeConsoleScreen(
             }
         }
 
-        item(key = "status-label") { OneUiSectionLabel("Runtime status") }
+        item(key = "status-label") { OneUiSectionLabel("Runtime & storage") }
         item(key = "status-card") {
             PanelCard(
                 borderColor = if (status.ready) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
@@ -188,7 +191,7 @@ fun MicroRuntimeConsoleScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = "Isolated sandbox · no Termux required",
+                            text = "On-demand foreground service · shell_run backend",
                             style = MonoMetricStyle,
                             color = extras.mutedText,
                         )
@@ -217,18 +220,27 @@ fun MicroRuntimeConsoleScreen(
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Rootfs disk",
-                    value = if (status.installed) formatFileSize(status.rootfsBytes) else "—",
+                    label = "Rootfs / Workspace",
+                    value = if (status.installed) {
+                        "${formatFileSize(status.storage.rootfsBytes)} / ${formatFileSize(status.storage.workspaceBytes)}"
+                    } else {
+                        "—"
+                    },
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "APK cache / Temp",
+                    value = "${formatFileSize(status.storage.apkCacheBytes)} / ${formatFileSize(status.storage.tempBytes)}",
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Total runtime disk",
+                    value = formatFileSize(status.storage.totalBytes),
                 )
                 TechnicalDivider()
                 KeyValueRow(
                     label = "DNS",
                     value = status.dnsSummary,
-                )
-                TechnicalDivider()
-                KeyValueRow(
-                    label = "Workspace",
-                    value = status.workspacePath,
                 )
 
                 if (installing) {
@@ -251,6 +263,16 @@ fun MicroRuntimeConsoleScreen(
                     }
                 }
 
+                cacheMessage?.let { msg ->
+                    TechnicalDivider()
+                    Text(
+                        text = msg,
+                        style = MonoMetricStyle,
+                        color = extras.success,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+
                 installError?.let { error ->
                     TechnicalDivider()
                     Text(
@@ -265,6 +287,7 @@ fun MicroRuntimeConsoleScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -289,6 +312,12 @@ fun MicroRuntimeConsoleScreen(
                         ) {
                             Text("Refresh")
                         }
+                        OutlinedButton(
+                            onClick = viewModel::clearCaches,
+                            enabled = !running && !installing,
+                        ) {
+                            Text("Clear cache")
+                        }
                         TextButton(
                             onClick = { showResetDialog = true },
                             enabled = !running && !installing,
@@ -300,7 +329,50 @@ fun MicroRuntimeConsoleScreen(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Reset runtime", color = MaterialTheme.colorScheme.error)
+                            Text("Reset", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "presets-label") { OneUiSectionLabel("Package presets") }
+        item(key = "presets-card") {
+            PanelCard {
+                RuntimePresets.ALL.forEachIndexed { index, preset ->
+                    if (index > 0) TechnicalDivider()
+                    val presetInstalled = preset.id in status.installedPresetIds
+                    val isBusyThis = installingPresetId == preset.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = preset.name,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "${preset.summary} · ${preset.approxDisk}",
+                                style = MonoMetricStyle,
+                                color = extras.mutedText,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (presetInstalled) {
+                            StatusBadge(text = "INSTALLED", color = extras.success)
+                        } else if (isBusyThis) {
+                            StatusBadge(text = "INSTALLING", color = MaterialTheme.colorScheme.primary)
+                        } else {
+                            OutlinedButton(
+                                onClick = { viewModel.installPreset(preset) },
+                                enabled = status.ready && !running && !installing,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("Install", style = MonoMetricStyle)
+                            }
                         }
                     }
                 }
@@ -412,7 +484,7 @@ fun MicroRuntimeConsoleScreen(
                         )
                     }
                     Text(
-                        text = "Phase 1 runs manually only. Host Room DB, DataStore, and API keys are never mounted inside Alpine.",
+                        text = "AI Agent shell_run uses this runtime when enabled in Tools. Room DB, DataStore, and API keys are never mounted inside Alpine.",
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )

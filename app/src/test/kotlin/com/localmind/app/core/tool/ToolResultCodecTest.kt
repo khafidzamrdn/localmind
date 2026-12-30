@@ -1,6 +1,6 @@
 package com.localmind.app.core.tool
 
-import com.localmind.app.core.termux.TermuxRunResult
+import com.localmind.app.core.runtime.RuntimeExecResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -9,7 +9,7 @@ import org.junit.Test
 class ToolResultCodecTest {
 
     private val call = ToolCall(
-        name = ToolRegistry.TERMUX_RUN,
+        name = ToolRegistry.SHELL_RUN,
         arguments = mapOf("command" to "printf 'hi'"),
     )
 
@@ -17,7 +17,7 @@ class ToolResultCodecTest {
     fun `round trips output with quotes and newlines`() {
         val content = ToolResultCodec.encode(
             ToolResultContent(
-                tool = ToolRegistry.TERMUX_RUN,
+                tool = ToolRegistry.SHELL_RUN,
                 status = ToolStatus.OK,
                 exitCode = 0,
                 command = "printf \"a\\nb\"",
@@ -41,7 +41,14 @@ class ToolResultCodecTest {
         val big = "x".repeat(ToolResultCodec.MAX_OUTPUT_CHARS + 100)
         val result = ToolResultCodec.fromRun(
             call,
-            TermuxRunResult.Completed(exitCode = 0, stdout = big, stderr = ""),
+            RuntimeExecResult.Completed(
+                exitCode = 0,
+                stdout = big,
+                stderr = "",
+                stdoutTruncated = false,
+                stderrTruncated = false,
+                durationMs = 12L,
+            ),
         )
 
         assertEquals(ToolResultCodec.MAX_OUTPUT_CHARS, result.stdout.length)
@@ -53,12 +60,32 @@ class ToolResultCodecTest {
     fun `maps a failed run to an error result`() {
         val result = ToolResultCodec.fromRun(
             call,
-            TermuxRunResult.Failed(message = "Termux is not installed.", hint = "Install it."),
+            RuntimeExecResult.Failed(message = "Alpine rootfs is not installed.", hint = "Install it."),
         )
 
         assertEquals(ToolStatus.ERROR, result.status)
-        assertEquals("Termux is not installed.", result.stderr)
+        assertEquals("Alpine rootfs is not installed.", result.stderr)
         assertEquals("Install it.", result.note)
+    }
+
+    @Test
+    fun `maps timed out and cancelled runs with partial output`() {
+        val timedOut = ToolResultCodec.fromRun(
+            call,
+            RuntimeExecResult.TimedOut(timeoutMs = 30_000L, stdout = "part1", stderr = "warn", hint = "killed"),
+        )
+        assertEquals(ToolStatus.TIMEOUT, timedOut.status)
+        assertEquals("part1", timedOut.stdout)
+        assertEquals("warn", timedOut.stderr)
+        assertTrue(timedOut.note?.contains("30s") == true)
+
+        val cancelled = ToolResultCodec.fromRun(
+            call,
+            RuntimeExecResult.Cancelled(durationMs = 2_000L, stdout = "stopped", stderr = ""),
+        )
+        assertEquals(ToolStatus.CANCELLED, cancelled.status)
+        assertEquals("stopped", cancelled.stdout)
+        assertTrue(cancelled.note?.contains("2s") == true)
     }
 
     @Test
@@ -74,7 +101,7 @@ class ToolResultCodecTest {
     fun `round trips the auto-approved flag`() {
         val content = ToolResultCodec.encode(
             ToolResultContent(
-                tool = ToolRegistry.TERMUX_RUN,
+                tool = ToolRegistry.SHELL_RUN,
                 status = ToolStatus.OK,
                 exitCode = 0,
                 command = "ls",
@@ -92,7 +119,14 @@ class ToolResultCodecTest {
     fun `an explicit approval is not marked auto`() {
         val result = ToolResultCodec.fromRun(
             call,
-            TermuxRunResult.Completed(exitCode = 0, stdout = "hi", stderr = ""),
+            RuntimeExecResult.Completed(
+                exitCode = 0,
+                stdout = "hi",
+                stderr = "",
+                stdoutTruncated = false,
+                stderrTruncated = false,
+                durationMs = 5L,
+            ),
         )
         val decoded = ToolResultCodec.decode(ToolResultCodec.encode(result))
 
@@ -103,7 +137,14 @@ class ToolResultCodecTest {
     fun `fromRun carries the auto flag`() {
         val result = ToolResultCodec.fromRun(
             call,
-            TermuxRunResult.Completed(exitCode = 0, stdout = "hi", stderr = ""),
+            RuntimeExecResult.Completed(
+                exitCode = 0,
+                stdout = "hi",
+                stderr = "",
+                stdoutTruncated = false,
+                stderrTruncated = false,
+                durationMs = 5L,
+            ),
             auto = true,
         )
 

@@ -138,4 +138,18 @@ class CommandPolicyTest {
         assertTrue(blocked.blocked)
         assertTrue(blocked.reason?.contains("sudo") == true)
     }
+
+    @Test
+    fun `allows read-only apk queries and requires review for mutating apk commands`() {
+        assertEquals(CommandPolicy.Risk.AUTO_READ, CommandPolicy.assess("apk info").risk)
+        assertEquals(CommandPolicy.Risk.AUTO_READ, CommandPolicy.assess("apk list --installed").risk)
+        assertEquals(CommandPolicy.Risk.AUTO_READ, CommandPolicy.assess("apk search python3").risk)
+        assertEquals(CommandPolicy.Risk.AUTO_READ, CommandPolicy.assess("apk version").risk)
+
+        assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk add bash").risk)
+        assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk del git").risk)
+        assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk update").risk)
+        assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk upgrade").risk)
+        assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk").risk)
+    }
 }

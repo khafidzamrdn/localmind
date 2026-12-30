@@ -6,9 +6,7 @@ import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.repository.SettingsRepository
 import com.localmind.app.core.runtime.MicroRuntimeManager
 import com.localmind.app.core.runtime.MicroRuntimeStatus
-import com.localmind.app.core.termux.TermuxBridge
-import com.localmind.app.core.termux.TermuxRunResult
-import com.localmind.app.core.termux.TermuxStatus
+import com.localmind.app.core.runtime.RuntimeExecResult
 import com.localmind.app.core.tool.ColabBridge
 import com.localmind.app.core.workspace.WorkspaceGrant
 import com.localmind.app.core.workspace.WorkspaceRepository
@@ -22,7 +20,6 @@ import kotlinx.coroutines.launch
 class ToolsViewModel(
     private val settingsRepository: SettingsRepository,
     private val workspaceRepository: WorkspaceRepository,
-    private val termuxBridge: TermuxBridge,
     private val microRuntimeManager: MicroRuntimeManager,
 ) : ViewModel() {
 
@@ -31,9 +28,6 @@ class ToolsViewModel(
 
     val workspaceGrant: StateFlow<WorkspaceGrant?> = workspaceRepository.grant
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private val _termuxStatus = MutableStateFlow(termuxBridge.status())
-    val termuxStatus: StateFlow<TermuxStatus> = _termuxStatus.asStateFlow()
 
     private val _microRuntimeStatus = MutableStateFlow(microRuntimeManager.status())
     val microRuntimeStatus: StateFlow<MicroRuntimeStatus> = _microRuntimeStatus.asStateFlow()
@@ -44,10 +38,6 @@ class ToolsViewModel(
     private val _colabOutput = MutableStateFlow<String?>(null)
     val colabOutput: StateFlow<String?> = _colabOutput.asStateFlow()
 
-    fun refreshTermuxStatus() {
-        _termuxStatus.value = termuxBridge.status()
-    }
-
     fun refreshMicroRuntimeStatus() {
         _microRuntimeStatus.value = microRuntimeManager.status()
     }
@@ -56,7 +46,7 @@ class ToolsViewModel(
         viewModelScope.launch { workspaceRepository.setFileToolsEnabled(enabled) }
     }
 
-    fun setTermuxEnabled(enabled: Boolean) {
+    fun setShellToolsEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setToolsEnabled(enabled) }
     }
 
@@ -108,20 +98,20 @@ class ToolsViewModel(
     }
 
     fun runColabSetup() {
-        runColabCommand(ColabBridge.setupCommand(), "LocalMind Colab Setup", timeoutMs = 30_000L)
+        runColabCommand(ColabBridge.setupCommand(), "Colab Setup", timeoutMs = 30_000L)
     }
 
     fun checkColabStatus() {
         viewModelScope.launch {
             val session = settingsRepository.current().colab.sessionName
-            runColabCommandInternal(ColabBridge.statusCommand(session), "LocalMind Colab Status", timeoutMs = 30_000L)
+            runColabCommandInternal(ColabBridge.statusCommand(session), "Colab Status", timeoutMs = 30_000L)
         }
     }
 
     fun stopColabSession() {
         viewModelScope.launch {
             val session = settingsRepository.current().colab.sessionName
-            runColabCommandInternal(ColabBridge.stopCommand(session), "LocalMind Colab Stop", timeoutMs = 45_000L)
+            runColabCommandInternal(ColabBridge.stopCommand(session), "Colab Stop", timeoutMs = 45_000L)
         }
     }
 
@@ -134,22 +124,30 @@ class ToolsViewModel(
         _colabBusy.value = true
         _colabOutput.value = "Running $label…"
         try {
-            val result = termuxBridge.run(command = command, timeoutMs = timeoutMs, label = label)
+            val result = microRuntimeManager.run(
+                command = command,
+                timeoutMs = timeoutMs,
+                label = label,
+                activityTitle = "Colab Image Bridge",
+                activityBadge = "running",
+            )
             _colabOutput.value = when (result) {
-                is TermuxRunResult.Completed -> {
+                is RuntimeExecResult.Completed -> {
                     val out = listOf(result.stdout.trim(), result.stderr.trim())
                         .filter { it.isNotEmpty() }
                         .joinToString("\n")
                     if (out.isNotEmpty()) out else "exit ${result.exitCode}"
                 }
-                is TermuxRunResult.Failed -> buildString {
+                is RuntimeExecResult.Failed -> buildString {
                     append(result.message)
                     result.hint?.let { append("\n").append(it) }
                 }
-                is TermuxRunResult.TimedOut -> "Timed out after ${result.timeoutMs / 1000}s."
+                is RuntimeExecResult.TimedOut -> "Timed out after ${result.timeoutMs / 1000}s."
+                is RuntimeExecResult.Cancelled -> "Stopped."
             }
         } finally {
             _colabBusy.value = false
+            refreshMicroRuntimeStatus()
         }
     }
 }

@@ -21,7 +21,7 @@ class ToolCallParserTest {
         val split = ToolCallParser.split(text)
 
         assertEquals("I will inspect the home directory.", split.visibleText)
-        assertEquals("termux_run", split.call?.name)
+        assertEquals("shell_run", split.call?.name)
         assertEquals("ls -la ~", split.call?.command)
         assertEquals("list files", split.call?.purpose)
         assertFalse(split.malformed)
@@ -132,7 +132,7 @@ class ToolCallParserTest {
         assertEquals("Cek dulu ya.", split.visibleText)
         assertFalse(split.malformed)
         assertFalse(split.incomplete)
-        assertEquals("termux_run", split.call?.name)
+        assertEquals("shell_run", split.call?.name)
         assertEquals(
             "command -v colab && colab --version 2>&1 | head -5 || echo \"colab CLI tidak ditemukan di PATH\"",
             split.call?.command,
@@ -186,7 +186,7 @@ class ToolCallParserTest {
 
             ```xml
             < | DSML | calls>
-            < | DSML | invoke name="termux_run">
+            < | DSML | invoke name="shell_run">
             < | DSML | parameter name="command" string="true">rm -rf ~</ | DSML | parameter>
             </ | DSML | invoke>
             </ | DSML | calls>
@@ -218,7 +218,7 @@ class ToolCallParserTest {
         val text = """
             Baik, saya coba lagi.
             < | DSML |  calls>
-            < | DSML |  invoke name="termux_run">
+            < | DSML |  invoke name="shell_run">
             < | DSML |  parameter name="command" string="true">colab new -s localmind --gpu T4 2>&1 | tail -20</ | DSML |  parameter>
             < | DSML |  parameter name="purpose" string="true">Membuat sesi Colab baru bernama localmind dengan GPU T4</ | DSML |  parameter>
             </ | DSML |  calls>
@@ -229,7 +229,7 @@ class ToolCallParserTest {
         assertEquals("Baik, saya coba lagi.", split.visibleText)
         assertFalse(split.malformed)
         assertFalse(split.incomplete)
-        assertEquals("termux_run", split.call?.name)
+        assertEquals("shell_run", split.call?.name)
         assertEquals("colab new -s localmind --gpu T4 2>&1 | tail -20", split.call?.command)
         assertEquals("Membuat sesi Colab baru bernama localmind dengan GPU T4", split.call?.purpose)
     }
@@ -238,9 +238,9 @@ class ToolCallParserTest {
     fun `parses multiple DSML invokes without closing tags using the last one`() {
         val text = """
             < | DSML | calls>
-            < | DSML | invoke name="termux_run">
+            < | DSML | invoke name="shell_run">
             < | DSML | parameter name="command" string="true">pwd</ | DSML | parameter>
-            < | DSML | invoke name="termux_run">
+            < | DSML | invoke name="shell_run">
             < | DSML | parameter name="command" string="true">colab status</ | DSML | parameter>
             </ | DSML | calls>
         """.trimIndent()
@@ -248,7 +248,7 @@ class ToolCallParserTest {
         val split = ToolCallParser.split(text)
 
         assertFalse(split.malformed)
-        assertEquals("termux_run", split.call?.name)
+        assertEquals("shell_run", split.call?.name)
         assertEquals("colab status", split.call?.command)
     }
 }

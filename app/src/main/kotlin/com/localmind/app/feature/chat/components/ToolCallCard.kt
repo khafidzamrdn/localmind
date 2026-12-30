@@ -252,7 +252,7 @@ fun ToolCallCard(
                                     call?.name == ToolRegistry.IMAGE_GENERATE -> "Generating on Colab…"
                                     call?.name == ToolRegistry.WEB_FETCH -> "Fetching URL…"
                                     isFileTool -> "Running in workspace…"
-                                    else -> "Running in Termux…"
+                                    else -> "Running in Micro Runtime…"
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
@@ -442,7 +442,7 @@ private fun GeneratedImagePreview(imagePath: String) {
 
     if (bitmap == null) {
         TerminalBlock(
-            text = "Image saved to $imagePath\nGrant image access in Tools → Colab Image Bridge to preview inline.",
+            text = "Image saved to $imagePath\nPreview could not be loaded (file missing or unsupported format).",
             tone = extras.mutedText,
         )
         return

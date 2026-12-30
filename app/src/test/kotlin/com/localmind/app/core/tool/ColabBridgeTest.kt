@@ -1,13 +1,19 @@
 package com.localmind.app.core.tool
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class ColabBridgeTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun shellQuoteEscapesSingleQuotesSafely() {
@@ -26,22 +32,35 @@ class ColabBridgeTest {
         assertEquals(512 to 512, ColabBridge.parseSize(null))
         assertEquals(768 to 512, ColabBridge.parseSize("768x512"))
         assertEquals(1024 to 256, ColabBridge.parseSize("2048x100"))
-        assertEquals(512 to 515 - 3, ColabBridge.parseSize("513x515"))
+        assertEquals(512 to 512, ColabBridge.parseSize("513x515"))
     }
 
     @Test
     fun parseImagePathFindsValidMarker() {
         val out = """
             [localmind] Saved /content/lm_out.png
-            LOCALMIND_IMAGE=/sdcard/Pictures/LocalMind/lm_12345.png
+            LOCALMIND_IMAGE=/workspace/images/lm_12345.png
         """.trimIndent()
-        assertEquals("/sdcard/Pictures/LocalMind/lm_12345.png", ColabBridge.parseImagePath(out))
+        assertEquals("/workspace/images/lm_12345.png", ColabBridge.parseImagePath(out))
         assertNull(ColabBridge.parseImagePath("LOCALMIND_IMAGE=relative/bad.txt"))
         assertNull(ColabBridge.parseImagePath("no image here"))
     }
 
     @Test
-    fun buildGenerateCommandUsesVerifiedFlagsAndStaysCompact() {
+    fun mapGuestPathToHostResolvesWorkspaceSafelyAndRejectsTraversal() {
+        val ws = tempFolder.newFolder("workspace")
+        val mapped = ColabBridge.mapGuestPathToHost("/workspace/images/lm_1.png", ws)
+        assertEquals(File(ws.canonicalFile, "images/lm_1.png").absolutePath, mapped)
+    }
+
+    @Test(expected = SecurityException::class)
+    fun mapGuestPathToHostRejectsTraversal() {
+        val ws = tempFolder.newFolder("workspace-safe")
+        ColabBridge.mapGuestPathToHost("/workspace/../secret.png", ws)
+    }
+
+    @Test
+    fun buildGenerateCommandUsesMicroRuntimePathsAndStaysCompact() {
         val cmd = ColabBridge.buildGenerateCommand(
             sessionName = "localmind-img",
             gpu = "T4",
@@ -53,17 +72,18 @@ class ColabBridgeTest {
             timestampMillis = 123456L,
         )
         assertTrue(cmd.contains("colab new -s 'localmind-img' --gpu T4"))
-        assertTrue(cmd.contains("colab exec -s 'localmind-img' -f ~/localmind-colab/generate.py"))
+        assertTrue(cmd.contains("colab exec -s 'localmind-img' -f /root/localmind-colab/generate.py"))
         assertTrue(cmd.contains("--env LM_MODEL='stabilityai/sdxl-turbo'"))
         assertTrue(cmd.contains("--env LM_WIDTH=768 --env LM_HEIGHT=512 --env LM_STEPS=4"))
-        assertTrue(cmd.contains("colab download -s 'localmind-img' /content/lm_out.png '/sdcard/Pictures/LocalMind/lm_123456.png'"))
-        assertTrue("Command should stay well under Termux MAX_COMMAND_CHARS", cmd.length < 1_000)
+        assertTrue(cmd.contains("colab download -s 'localmind-img' /content/lm_out.png '/workspace/images/lm_123456.png'"))
+        assertTrue("Command should stay compact", cmd.length < 1_000)
     }
 
     @Test
-    fun setupCommandStaysUnderTermuxLimit() {
+    fun setupCommandWritesIntoRootColabDir() {
         val cmd = ColabBridge.setupCommand()
-        assertTrue(cmd.contains("base64 -d > ~/localmind-colab/generate.py"))
+        assertTrue(cmd.contains("base64 -d > /root/localmind-colab/generate.py"))
+        assertTrue(cmd.contains("mkdir -p /root/localmind-colab /workspace/images"))
         assertTrue("Setup command was ${cmd.length} chars", cmd.length <= 4_000)
     }
 
@@ -92,17 +112,17 @@ class ColabBridgeTest {
                 status = ToolStatus.OK,
                 exitCode = 0,
                 command = "dark mountain under stars",
-                imagePath = "/sdcard/Pictures/LocalMind/lm_1.png",
+                imagePath = "/data/user/0/com.localmind.app/files/runtime/workspace/images/lm_1.png",
             ),
         )
         val decoded = ToolResultCodec.decode(encoded)
-        assertEquals("/sdcard/Pictures/LocalMind/lm_1.png", decoded?.imagePath)
+        assertEquals("/data/user/0/com.localmind.app/files/runtime/workspace/images/lm_1.png", decoded?.imagePath)
     }
 
     @Test
     fun systemPromptIncludesImageGenerateApprovalRuleWhenEnabled() {
         val prompt = ToolRegistry.buildSystemPrompt(
-            termuxEnabled = false,
+            shellEnabled = false,
             workspaceEnabled = false,
             colabEnabled = true,
             colabGpu = "T4",
@@ -111,6 +131,7 @@ class ColabBridgeTest {
         assertTrue(prompt.contains(""""name":"image_generate""""))
         assertTrue(prompt.contains("Always requires explicit user approval"))
         assertTrue(prompt.contains("Image_generate always require user approval."))
+        assertFalse(prompt.contains("shell_run"))
         assertFalse(prompt.contains("termux_run"))
     }
 }

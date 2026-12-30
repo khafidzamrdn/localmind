@@ -27,6 +27,17 @@ data class ProotBinariesStatus(
         get() = prootPresent && loaderPresent && tallocPresent && shmemPresent
 }
 
+/** Disk usage breakdown for the internal Alpine runtime (no-follow sizes). */
+data class RuntimeStorageInfo(
+    val rootfsBytes: Long = 0L,
+    val apkCacheBytes: Long = 0L,
+    val workspaceBytes: Long = 0L,
+    val tempBytes: Long = 0L,
+) {
+    val totalBytes: Long
+        get() = rootfsBytes + workspaceBytes + tempBytes
+}
+
 /** Current readiness and storage summary of the internal Alpine + PRoot runtime. */
 data class MicroRuntimeStatus(
     val abiSupported: Boolean,
@@ -34,10 +45,15 @@ data class MicroRuntimeStatus(
     val installed: Boolean,
     val alpineVersion: String?,
     val hasBash: Boolean,
-    val rootfsBytes: Long,
+    val storage: RuntimeStorageInfo = RuntimeStorageInfo(),
+    val installedPresetIds: Set<String> = emptySet(),
+    val installedToolLabels: List<String> = emptyList(),
     val dnsSummary: String,
     val workspacePath: String,
 ) {
+    val rootfsBytes: Long
+        get() = storage.rootfsBytes
+
     val ready: Boolean
         get() = abiSupported && binaries.ready && installed
 

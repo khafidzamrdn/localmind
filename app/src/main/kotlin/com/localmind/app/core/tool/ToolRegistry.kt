@@ -3,17 +3,19 @@ package com.localmind.app.core.tool
 /**
  * Tools LocalMind may offer to the model.
  *
- * Supports two opt-in tool groups:
- * - Termux shell (`termux_run`) when enabled and Termux is ready.
+ * Supports opt-in tool groups:
+ * - Internal Micro Runtime shell (`shell_run`) when enabled and Alpine + PRoot is ready.
  * - Workspace file tools (`file_list`, `file_read`, `file_search`, `file_write`,
  *   `file_delete`) when the user has granted a project folder via SAF.
+ * - Web fetch (`web_fetch`) when enabled (SSRF-guarded, approval required).
+ * - Colab text-to-image (`image_generate`) when enabled via `colab` CLI in Micro Runtime.
  *
- * Read-only tools may run automatically in smart mode; writes, deletes, and
- * non-read-only commands always wait for an explicit tap.
+ * Read-only tools may run automatically in smart mode; writes, deletes, package installs,
+ * network commands, and image generation always wait for an explicit tap.
  */
 object ToolRegistry {
 
-    const val TERMUX_RUN = "termux_run"
+    const val SHELL_RUN = "shell_run"
     const val FILE_LIST = "file_list"
     const val FILE_READ = "file_read"
     const val FILE_SEARCH = "file_search"
@@ -39,9 +41,9 @@ object ToolRegistry {
     fun isFileTool(name: String): Boolean = name in FILE_TOOLS
     fun isReadOnlyFileTool(name: String): Boolean = name in READ_ONLY_FILE_TOOLS
 
-    /** Backwards-compatible Termux-only system prompt. */
+    /** Backwards-compatible shell-only system prompt. */
     val SYSTEM_PROMPT: String get() = buildSystemPrompt(
-        termuxEnabled = true,
+        shellEnabled = true,
         workspaceEnabled = false,
         workspaceName = null,
         webFetchEnabled = false,
@@ -49,19 +51,20 @@ object ToolRegistry {
     )
 
     fun buildSystemPrompt(
-        termuxEnabled: Boolean,
+        shellEnabled: Boolean,
         workspaceEnabled: Boolean,
         workspaceName: String? = null,
         webFetchEnabled: Boolean = false,
         colabEnabled: Boolean = false,
         colabGpu: String = "T4",
         colabModel: String = "stabilityai/sdxl-turbo",
+        installedTools: List<String> = emptyList(),
     ): String {
-        if (!termuxEnabled && !workspaceEnabled && !webFetchEnabled && !colabEnabled) return ""
+        if (!shellEnabled && !workspaceEnabled && !webFetchEnabled && !colabEnabled) return ""
         val schemas = buildList {
-            if (termuxEnabled) {
+            if (shellEnabled) {
                 add(
-                    """{"type":"function","function":{"name":"termux_run","description":"Run one shell command in the user's Termux environment on this Android device. The working directory is ~. Read-only commands may run automatically; commands that change the system need approval.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The shell command to run."},"purpose":{"type":"string","description":"One short sentence describing why this command helps."}},"required":["command"]}}}""",
+                    """{"type":"function","function":{"name":"shell_run","description":"Run one Linux shell command inside LocalMind Micro Runtime (isolated Alpine Linux ARM64 headless sandbox, cwd /workspace, BusyBox/Bash, apk package manager). Read-only commands may run automatically; writes, installs, and network commands need approval.","parameters":{"type":"object","properties":{"command":{"type":"string","description":"The shell command to run inside /workspace."},"purpose":{"type":"string","description":"One short sentence describing why this command helps."}},"required":["command"]}}}""",
                 )
             }
             if (workspaceEnabled) {
@@ -89,14 +92,14 @@ object ToolRegistry {
             }
             if (colabEnabled) {
                 add(
-                    """{"type":"function","function":{"name":"image_generate","description":"Generate a PNG image on the user's Google Colab GPU ($colabGpu) using Diffusers model '$colabModel' via Termux colab CLI. Always requires explicit user approval.","parameters":{"type":"object","properties":{"prompt":{"type":"string","description":"Detailed image prompt in English."},"negative_prompt":{"type":"string","description":"Optional things to avoid."},"size":{"type":"string","description":"Optional WxH size like 512x512, 768x768, or 1024x1024."},"steps":{"type":"integer","description":"Optional inference steps (1-50)."},"purpose":{"type":"string","description":"Short reason."}},"required":["prompt"]}}}""",
+                    """{"type":"function","function":{"name":"image_generate","description":"Generate a PNG image on the user's Google Colab GPU ($colabGpu) using Diffusers model '$colabModel' via LocalMind Micro Runtime colab CLI. Always requires explicit user approval.","parameters":{"type":"object","properties":{"prompt":{"type":"string","description":"Detailed image prompt in English."},"negative_prompt":{"type":"string","description":"Optional things to avoid."},"size":{"type":"string","description":"Optional WxH size like 512x512, 768x768, or 1024x1024."},"steps":{"type":"integer","description":"Optional inference steps (1-50)."},"purpose":{"type":"string","description":"Short reason."}},"required":["prompt"]}}}""",
                 )
             }
         }
 
         val example = when {
             workspaceEnabled -> """{"name": "file_list", "arguments": {"path": "", "purpose": "list files in the project root"}}"""
-            termuxEnabled -> """{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}"""
+            shellEnabled -> """{"name": "shell_run", "arguments": {"command": "ls -la /workspace", "purpose": "list files in the runtime workspace"}}"""
             colabEnabled -> """{"name": "image_generate", "arguments": {"prompt": "minimalist dark developer desk at night, soft blue light", "size": "512x512", "purpose": "generate requested image"}}"""
             else -> """{"name": "web_fetch", "arguments": {"url": "https://example.com", "purpose": "read documentation"}}"""
         }
@@ -108,14 +111,19 @@ object ToolRegistry {
             if (workspaceEnabled) {
                 appendLine("A project workspace folder (${workspaceName ?: "workspace"}) is granted. Use relative paths only; never use '..' or absolute paths.")
             }
-            if (termuxEnabled) {
-                appendLine("Termux shell is available (bash, no root, working directory ~).")
+            if (shellEnabled) {
+                val toolsSuffix = if (installedTools.isNotEmpty()) {
+                    ", installed tools: ${installedTools.joinToString(", ")}"
+                } else {
+                    ""
+                }
+                appendLine("LocalMind Micro Runtime is available (Alpine Linux ARM64, cwd /workspace, apk available$toolsSuffix).")
             }
             if (webFetchEnabled) {
                 appendLine("web_fetch is available for reading public HTTP/HTTPS pages after user approval.")
             }
             if (colabEnabled) {
-                appendLine("image_generate is available via Google Colab CLI ($colabGpu · $colabModel) and always requires user approval.")
+                appendLine("image_generate is available via Google Colab CLI ($colabGpu · $colabModel) inside Micro Runtime and always requires user approval.")
             }
             appendLine("You are provided with function signatures within <tools></tools> XML tags:")
             appendLine("<tools>")
@@ -130,7 +138,7 @@ object ToolRegistry {
             appendLine("Rules:")
             val readOnlyDesc = buildList {
                 if (workspaceEnabled) add("file_list, file_read, file_search")
-                if (termuxEnabled) add("read-only termux_run commands")
+                if (shellEnabled) add("read-only shell_run commands")
             }
             if (readOnlyDesc.isNotEmpty()) {
                 appendLine("- Read-only tools (${readOnlyDesc.joinToString(", and ")}) may run automatically.")
@@ -139,12 +147,12 @@ object ToolRegistry {
                 if (workspaceEnabled) add("file_write, file_delete")
                 if (webFetchEnabled) add("web_fetch")
                 if (colabEnabled) add("image_generate")
-                if (termuxEnabled) add("commands that modify the system")
+                if (shellEnabled) add("commands that modify files, install packages, or access the network")
             }
             if (writeDesc.isNotEmpty()) {
                 appendLine("- ${writeDesc.joinToString(", and ").replaceFirstChar { it.uppercase() }} always require user approval.")
             }
-            if (termuxEnabled) {
+            if (shellEnabled) {
                 appendLine("- Blocked commands never run. If a call is blocked or declined, accept it and adapt.")
             }
             appendLine("- Never repeat a failing call. After two consecutive failures, stop and explain what you need.")
@@ -155,19 +163,8 @@ object ToolRegistry {
         }
     }
 
-    /** Short description used by the settings screen. */
-    const val TERMUX_RUN_SUMMARY =
-        "Let the model plan and run Termux commands. Read-only steps can run automatically; " +
-            "changes need your approval."
-
-    val all: List<String> = listOf(
-        TERMUX_RUN,
-        FILE_LIST,
-        FILE_READ,
-        FILE_SEARCH,
-        FILE_WRITE,
-        FILE_DELETE,
-        WEB_FETCH,
-        IMAGE_GENERATE,
-    )
+    /** Short description used by the tools and settings screens. */
+    const val SHELL_RUN_SUMMARY =
+        "Let the model plan and run Linux commands inside LocalMind Micro Runtime (Alpine ARM64, /workspace). " +
+            "Read-only steps can run automatically; writes, package installs, and network commands wait for approval."
 }

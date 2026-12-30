@@ -20,7 +20,7 @@ data class ToolCall(
 
     /** Short display label describing the target (command, path, query, URL, or prompt). */
     fun targetSummary(): String = when (name) {
-        ToolRegistry.TERMUX_RUN -> command.orEmpty()
+        ToolRegistry.SHELL_RUN -> command.orEmpty()
         ToolRegistry.FILE_SEARCH -> query.orEmpty()
         ToolRegistry.FILE_LIST -> path?.takeIf { it.isNotBlank() } ?: "/"
         ToolRegistry.WEB_FETCH -> url.orEmpty()
@@ -259,9 +259,10 @@ object ToolCallParser {
         }
     }
 
-    private fun validateAndBuild(name: String, map: Map<String, Any?>): ToolCall? {
+    private fun validateAndBuild(rawName: String, map: Map<String, Any?>): ToolCall? {
+        val name = if (rawName == "termux_run") ToolRegistry.SHELL_RUN else rawName
         when (name) {
-            ToolRegistry.TERMUX_RUN -> {
+            ToolRegistry.SHELL_RUN -> {
                 val command = (map["command"] as? String)?.trim()
                 if (command.isNullOrEmpty()) return null
                 if (command.length > MAX_COMMAND_LENGTH) return null

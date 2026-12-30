@@ -17,7 +17,7 @@ import com.localmind.app.core.inference.LocalInferenceController
 import com.localmind.app.core.inference.ResourceEstimator
 import com.localmind.app.core.inference.llama.LlamaCppEngine
 import com.localmind.app.core.inference.remote.RemoteProviderClient
-import com.localmind.app.core.termux.TermuxBridge
+import com.localmind.app.core.runtime.MicroRuntimeManager
 import com.localmind.app.core.workspace.WorkspaceFileManager
 import com.localmind.app.core.workspace.WorkspaceRepository
 import com.localmind.app.core.workspace.WorkspaceRepositoryImpl
@@ -70,10 +70,8 @@ class AppContainer(context: Context) {
 
     val resourceEstimator: ResourceEstimator by lazy { ResourceEstimator(appContext) }
 
-    val termuxBridge: TermuxBridge by lazy { TermuxBridge(appContext) }
-
-    val microRuntimeManager: com.localmind.app.core.runtime.MicroRuntimeManager by lazy {
-        com.localmind.app.core.runtime.MicroRuntimeManager(appContext)
+    val microRuntimeManager: MicroRuntimeManager by lazy {
+        MicroRuntimeManager(appContext, liveActivityHub)
     }
 
     /**

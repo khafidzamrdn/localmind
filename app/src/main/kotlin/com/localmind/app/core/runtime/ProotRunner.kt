@@ -313,7 +313,7 @@ class ProotRunner(
                 add("TERM=xterm-256color")
                 add("LANG=C.UTF-8")
                 add("TMPDIR=/tmp")
-                add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+                add("PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
                 add(shellPath)
                 add("-c")
                 add(command)

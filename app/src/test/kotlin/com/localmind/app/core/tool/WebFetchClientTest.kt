@@ -97,13 +97,13 @@ class WebFetchClientTest {
     @Test
     fun buildSystemPromptIncludesWebFetchApprovalRuleWhenEnabled() {
         val prompt = ToolRegistry.buildSystemPrompt(
-            termuxEnabled = false,
+            shellEnabled = false,
             workspaceEnabled = false,
             webFetchEnabled = true,
         )
         assertTrue(prompt.contains(""""name":"web_fetch""""))
         assertTrue(prompt.contains("Always requires explicit user approval"))
         assertTrue(prompt.contains("Web_fetch always require user approval."))
-        assertFalse(prompt.contains("termux_run"))
+        assertFalse(prompt.contains("shell_run"))
     }
 }

@@ -36,7 +36,7 @@ data class RuntimeDefaults(
     val lowMemory: Boolean = false,
 )
 
-/** Settings for the opt-in Google Colab text-to-image bridge via Termux (`google-colab-cli`). */
+/** Settings for the opt-in Google Colab text-to-image bridge via Micro Runtime (`google-colab-cli`). */
 data class ColabSettings(
     val enabled: Boolean = false,
     val sessionName: String = "localmind-img",
@@ -57,9 +57,8 @@ data class AppSettings(
     val activeRemoteModelId: String? = null,
     val remoteThinkingEnabled: Boolean = false,
     /**
-     * When true the model is told about the Termux tool and may propose
-     * commands. Proposals still require an explicit approval in the chat; this
-     * switch never allows autonomous execution.
+     * When true the model is told about the Micro Runtime shell tool (`shell_run`)
+     * and may propose Linux commands. Off by default; safety policy applies.
      */
     val toolsEnabled: Boolean = false,
     /**
@@ -70,7 +69,7 @@ data class AppSettings(
     val agentAutoReadOnly: Boolean = true,
     /** Opt-in web_fetch tool; every request always waits for explicit user approval. */
     val webFetchEnabled: Boolean = false,
-    /** Opt-in Google Colab text-to-image bridge via Termux (`google-colab-cli`). */
+    /** Opt-in Google Colab text-to-image bridge via Micro Runtime (`google-colab-cli`). */
     val colab: ColabSettings = ColabSettings(),
 ) {
     companion object {
