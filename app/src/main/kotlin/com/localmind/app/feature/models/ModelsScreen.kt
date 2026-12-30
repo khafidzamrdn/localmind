@@ -171,7 +171,7 @@ fun ModelsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Remote API Providers",
+                                    text = t(UiKey.modelsRemoteProviders),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
@@ -198,7 +198,7 @@ fun ModelsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Colab Image Models (Text-to-Image)",
+                                    text = t(UiKey.modelsColabImageModels),
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
@@ -210,7 +210,7 @@ fun ModelsScreen(
                                 )
                             }
                             TextButton(onClick = onOpenColabStudio) {
-                                Text("Open Studio →")
+                                Text(t(UiKey.modelsOpenStudio))
                             }
                         }
                     }

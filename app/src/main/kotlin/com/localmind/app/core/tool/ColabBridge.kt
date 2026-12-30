@@ -67,7 +67,8 @@ object ColabBridge {
     const val REMOTE_MODELS_DIR = "/content/localmind_models"
     const val LOCAL_UPLOAD_CHUNK_PATH = "/workspace/upload_chunk.bin"
     const val REMOTE_TEMP_CHUNK_PATH = "/content/localmind_models/.lm_chunk.bin"
-    const val UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024
+    // 4 MiB raw (~5.3 MiB base64 JSON) avoids write timeouts over mobile 4G connections.
+    const val UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024
 
     const val IMAGE_MARKER = "LOCALMIND_IMAGE="
     const val AUTH_URL_MARKER = "LOCALMIND_COLAB_AUTH_URL="
@@ -362,6 +363,19 @@ object ColabBridge {
 
     fun isUploadFinalized(stdout: String): Boolean =
         stdout.lineSequence().any { it.trim().startsWith(UPLOAD_DONE_MARKER) }
+
+    private val ANSI_ESCAPE_REGEX = Regex("""\u001B\[[0-9;?]*[ -/]*[@-~]|\[[0-9;]{1,6}m""")
+
+    /** Strips raw terminal ANSI color codes (including bare `[0;31m` variants) from Colab output. */
+    fun stripAnsi(raw: String): String =
+        raw.replace(ANSI_ESCAPE_REGEX, "").replace("\r", "")
+
+    /** Cleans ANSI codes and returns the trailing [maxChars] so real errors/status are always visible. */
+    fun formatTailLog(raw: String, maxChars: Int = 3_500): String {
+        val cleaned = stripAnsi(raw).trim()
+        if (cleaned.length <= maxChars) return cleaned
+        return "…\n" + cleaned.takeLast(maxChars).trimStart()
+    }
 
     /**
      * Idempotently writes all LocalMind Colab helper scripts into
@@ -672,6 +686,8 @@ hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 
 if not prompt:
     sys.exit("LM_PROMPT is empty")
+if model_id.startswith("$REMOTE_MODELS_DIR/") and not os.path.isfile(model_id):
+    sys.exit(f"Model file not found on this Colab VM: {model_id}. Tap Upload & Warm Up first.")
 
 lower = model_id.lower()
 is_gguf = lower.endswith(".gguf") or family == "FLUX_GGUF"
@@ -839,6 +855,8 @@ family = os.environ.get("LM_FAMILY", "AUTO").strip().upper()
 hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 if not model_id:
     sys.exit("LM_MODEL is empty")
+if model_id.startswith("$REMOTE_MODELS_DIR/") and not os.path.isfile(model_id):
+    sys.exit(f"Model file not found on this Colab VM: {model_id}. Tap Upload & Warm Up first.")
 
 lower = model_id.lower()
 is_gguf = lower.endswith(".gguf") or family == "FLUX_GGUF"

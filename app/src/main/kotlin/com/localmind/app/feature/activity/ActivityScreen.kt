@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
 import com.localmind.app.core.domain.model.InferenceSource
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.core.inference.ModelRuntimeState
 import com.localmind.app.core.tool.ToolStatus
 import com.localmind.app.core.ui.components.EmptyState
@@ -111,8 +113,8 @@ fun ActivityScreen(
     } else 0f
 
     OneUiCollapsingScaffold(
-        title = "Activity",
-        subtitle = "Execution history & structured logs",
+        title = t(UiKey.activityTitle),
+        subtitle = t(UiKey.activitySubtitle),
         modifier = modifier,
         bottomContentPadding = 160.dp,
     ) {
@@ -120,19 +122,19 @@ fun ActivityScreen(
         item(key = "counts") {
             Row(horizontalArrangement = Arrangement.spacedBy(LocalMindSpacing.sm)) {
                 MetricTile(
-                    label = "COMPLETED",
+                    label = t(UiKey.activityCompleted),
                     value = okCount.toString(),
                     tone = extras.success,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "FAILED",
+                    label = t(UiKey.activityFailed),
                     value = failCount.toString(),
                     tone = MaterialTheme.colorScheme.error,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "BLOCK/SKIP",
+                    label = t(UiKey.activityBlockSkip),
                     value = blockCount.toString(),
                     tone = extras.warning,
                     modifier = Modifier.weight(1f),
@@ -141,11 +143,11 @@ fun ActivityScreen(
         }
 
         // Live system status panel
-        item(key = "system-title") { OneUiSectionLabel("System status") }
+        item(key = "system-title") { OneUiSectionLabel(t(UiKey.activitySystemStatus)) }
         item(key = "system") {
             PanelCard {
                 KeyValueRow(
-                    label = "Engine",
+                    label = t(UiKey.activityEngine),
                     value = engineSummary,
                     valueColor = when (runtime) {
                         is ModelRuntimeState.Loading -> extras.running
@@ -157,13 +159,17 @@ fun ActivityScreen(
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Device RAM",
+                            text = t(UiKey.activityDeviceRam),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${formatFileSize(memory.availableBytes)} free / ${formatFileSize(memory.totalBytes)}",
+                            text = t(
+                                UiKey.activityFreeOf,
+                                formatFileSize(memory.availableBytes),
+                                formatFileSize(memory.totalBytes),
+                            ),
                             style = MonoMetricStyle,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -176,7 +182,7 @@ fun ActivityScreen(
                 }
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Workspace / Runtime / Web",
+                    label = t(UiKey.activityCapabilities),
                     value = buildString {
                         append(if (grant?.fileToolsEnabled == true) "WS:ON" else "WS:OFF")
                         append(" · ")
@@ -189,17 +195,24 @@ fun ActivityScreen(
         }
 
         // Filter row
-        item(key = "logs-title") { OneUiSectionLabel("Tool execution log (${filtered.size})") }
+        item(key = "logs-title") { OneUiSectionLabel(t(UiKey.activityToolLog, filtered.size)) }
         item(key = "filters") {
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 ActivityFilter.entries.forEach { option ->
+                    val label = when (option) {
+                        ActivityFilter.ALL -> t(UiKey.activityFilterAll)
+                        ActivityFilter.OK -> t(UiKey.activityFilterOk)
+                        ActivityFilter.ERROR -> t(UiKey.activityFilterError)
+                        ActivityFilter.BLOCKED -> t(UiKey.activityFilterBlocked)
+                        ActivityFilter.DECLINED -> t(UiKey.activityFilterDeclined)
+                    }
                     FilterChip(
                         selected = filter == option,
                         onClick = { filter = option },
-                        label = { Text(option.label, style = MonoMetricStyle) },
+                        label = { Text(label, style = MonoMetricStyle) },
                     )
                 }
             }
@@ -211,16 +224,16 @@ fun ActivityScreen(
                     Column(modifier = Modifier.padding(vertical = 24.dp, horizontal = 16.dp)) {
                         Text(
                             text = if (entries.isEmpty()) {
-                                "No tool executions recorded yet."
+                                t(UiKey.activityEmptyTitle)
                             } else {
-                                "No log entries match this filter."
+                                t(UiKey.activityEmptyFiltered)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "Workspace file actions, Micro Runtime commands, and web fetches appear here automatically with stdout, stderr, and exit codes.",
+                            text = t(UiKey.activityEmptyBody),
                             style = MaterialTheme.typography.bodySmall,
                             color = extras.mutedText,
                         )
@@ -313,7 +326,7 @@ fun ActivityScreen(
                                 TextButton(
                                     onClick = { clipboard.setText(AnnotatedString(copyPayload.ifBlank { entry.rawFallback })) },
                                 ) {
-                                    Text("Copy log")
+                                    Text(t(UiKey.activityCopyLog))
                                 }
                             }
                         }

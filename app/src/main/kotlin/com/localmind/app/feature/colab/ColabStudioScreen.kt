@@ -68,6 +68,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.core.domain.model.ColabLocalModel
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.core.tool.ColabBridge
 import com.localmind.app.core.tool.ColabImageModel
 import com.localmind.app.core.ui.components.KeyValueRow
@@ -127,13 +129,8 @@ fun ColabStudioScreen(
     if (confirmClearCache) {
         AlertDialog(
             onDismissRequest = { confirmClearCache = false },
-            title = { Text("Clear Colab model cache?") },
-            text = {
-                Text(
-                    "Unloads the active pipeline from GPU RAM and deletes downloaded HuggingFace image models " +
-                        "from the remote Colab VM disk.",
-                )
-            },
+            title = { Text(t(UiKey.colabClearCacheTitle)) },
+            text = { Text(t(UiKey.colabClearCacheBody)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -143,10 +140,10 @@ fun ColabStudioScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Clear Cache") }
+                ) { Text(t(UiKey.colabClearCache)) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearCache = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmClearCache = false }) { Text(t(UiKey.actionCancel)) }
             },
         )
     }
@@ -154,8 +151,8 @@ fun ColabStudioScreen(
     pendingDeleteFile?.let { fileToDelete ->
         AlertDialog(
             onDismissRequest = { pendingDeleteFile = null },
-            title = { Text("Delete image?") },
-            text = { Text("Remove ${fileToDelete.name} from /workspace/images?") },
+            title = { Text(t(UiKey.colabDeleteImageTitle)) },
+            text = { Text(t(UiKey.colabDeleteImageBody, fileToDelete.name)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -165,10 +162,10 @@ fun ColabStudioScreen(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                     ),
-                ) { Text("Delete") }
+                ) { Text(t(UiKey.actionDelete)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteFile = null }) { Text("Cancel") }
+                TextButton(onClick = { pendingDeleteFile = null }) { Text(t(UiKey.actionCancel)) }
             },
         )
     }
@@ -197,17 +194,17 @@ fun ColabStudioScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = t(UiKey.actionBack),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Colab Image Studio",
+                        text = t(UiKey.colabStudioTitle),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Text-to-Image models · Google Colab GPU",
+                        text = t(UiKey.colabStudioSubtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                     )
@@ -227,7 +224,7 @@ fun ColabStudioScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = busyActionLabel ?: "Working on Colab…",
+                                text = busyActionLabel ?: t(UiKey.commonLoading),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f),
                             )
@@ -236,7 +233,7 @@ fun ColabStudioScreen(
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error,
                                 ),
-                            ) { Text("Stop") }
+                            ) { Text(t(UiKey.actionStop)) }
                         }
                         val progress = uploadProgress
                         if (progress != null) {
@@ -252,19 +249,38 @@ fun ColabStudioScreen(
             }
         }
 
+        // Quick Start 3-Step Guide (simple UX)
+        item(key = "quick-start") {
+            PanelCard(borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = t(UiKey.colabQuickStartTitle),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(t(UiKey.colabQuickStart1), style = MaterialTheme.typography.bodySmall, color = extras.mutedText)
+                    Text(t(UiKey.colabQuickStart2), style = MaterialTheme.typography.bodySmall, color = extras.mutedText)
+                    Text(t(UiKey.colabQuickStart3), style = MaterialTheme.typography.bodySmall, color = extras.mutedText)
+                }
+            }
+        }
+
         // 1. Runtime & Session
-        item(key = "session-label") { OneUiSectionLabel("Runtime & session") }
+        item(key = "session-label") { OneUiSectionLabel(t(UiKey.colabRuntimeSession)) }
         item(key = "session-card") {
             PanelCard {
                 KeyValueRow(
-                    label = "Colab CLI",
-                    value = if (microStatus.colabCliInstalled) "INSTALLED" else "NOT INSTALLED",
+                    label = t(UiKey.toolsColabCli),
+                    value = if (microStatus.colabCliInstalled) t(UiKey.toolsInstalled) else t(UiKey.toolsNotInstalled),
                     valueColor = if (microStatus.colabCliInstalled) extras.success else extras.mutedText,
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Google Account",
-                    value = if (microStatus.colabSignedIn) "SIGNED IN" else "NOT SIGNED IN",
+                    label = t(UiKey.colabGoogleAccount),
+                    value = if (microStatus.colabSignedIn) t(UiKey.toolsSignedIn) else t(UiKey.toolsNotSignedIn),
                     valueColor = if (microStatus.colabSignedIn) extras.success else extras.warning,
                 )
                 if (!canRunColab) {
@@ -277,15 +293,15 @@ fun ColabStudioScreen(
                     ) {
                         Text(
                             text = when {
-                                !microStatus.ready -> "Install Alpine in Micro Runtime first."
-                                !microStatus.colabCliInstalled -> "Install Colab CLI from Tools first."
-                                else -> "Sign in to Google Colab CLI in Tools first."
+                                !microStatus.ready -> t(UiKey.toolsInstallAlpineFirst)
+                                !microStatus.colabCliInstalled -> t(UiKey.toolsInstallColabCli)
+                                else -> t(UiKey.toolsNotSignedIn)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = extras.warning,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = onOpenTools) { Text("Go to Tools →") }
+                        TextButton(onClick = onOpenTools) { Text(t(UiKey.colabGoToTools)) }
                     }
                 }
                 TechnicalDivider()
@@ -294,9 +310,9 @@ fun ColabStudioScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Enable image_generate in Chat", style = MaterialTheme.typography.bodyMedium)
+                        Text(t(UiKey.colabEnableInChat), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "Lets AI propose Colab images (approval required).",
+                            text = t(UiKey.colabEnableInChatBody),
                             style = MaterialTheme.typography.labelSmall,
                             color = extras.mutedText,
                         )
@@ -313,7 +329,7 @@ fun ColabStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "GPU accelerator",
+                        text = t(UiKey.toolsGpuAccelerator),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -336,12 +352,12 @@ fun ColabStudioScreen(
                         singleLine = true,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Colab session name (-s)") },
+                        label = { Text(t(UiKey.toolsSessionName)) },
                         textStyle = MonoIdStyle,
                         trailingIcon = {
                             if (sessionDraft.trim() != colab.sessionName && sessionDraft.isNotBlank()) {
                                 TextButton(onClick = { viewModel.setSessionName(sessionDraft) }) {
-                                    Text("Save")
+                                    Text(t(UiKey.actionSave))
                                 }
                             }
                         },
@@ -351,15 +367,15 @@ fun ColabStudioScreen(
                 if (inventory.gpuInfo != null || inventory.loadedModelId != null || inventory.diskFreeSummary != null) {
                     TechnicalDivider()
                     inventory.gpuInfo?.let { gpu ->
-                        KeyValueRow(label = "Remote GPU", value = gpu, valueColor = extras.success)
+                        KeyValueRow(label = t(UiKey.colabRemoteGpu), value = gpu, valueColor = extras.success)
                         TechnicalDivider()
                     }
                     inventory.loadedModelId?.let { loaded ->
-                        KeyValueRow(label = "Loaded in GPU", value = loaded, valueColor = MaterialTheme.colorScheme.primary)
+                        KeyValueRow(label = t(UiKey.colabLoadedInGpu), value = loaded, valueColor = MaterialTheme.colorScheme.primary)
                         TechnicalDivider()
                     }
                     inventory.diskFreeSummary?.let { disk ->
-                        KeyValueRow(label = "Remote disk", value = disk)
+                        KeyValueRow(label = t(UiKey.colabRemoteDisk), value = disk)
                         TechnicalDivider()
                     }
                 } else {
@@ -376,17 +392,17 @@ fun ColabStudioScreen(
                     TextButton(
                         onClick = viewModel::inspectColabCache,
                         enabled = canRunColab && !busy,
-                    ) { Text("Inspect GPU & Cache") }
+                    ) { Text(t(UiKey.colabInspectGpuCache)) }
                     TextButton(
                         onClick = viewModel::stopColabGpu,
                         enabled = canRunColab && !busy,
-                    ) { Text("Stop GPU", color = MaterialTheme.colorScheme.error) }
+                    ) { Text(t(UiKey.toolsStopGpu), color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
 
         // 2. Local model files (import to Colab)
-        item(key = "local-models-label") { OneUiSectionLabel("Local model files (import to Colab)") }
+        item(key = "local-models-label") { OneUiSectionLabel(t(UiKey.colabLocalModelsTitle)) }
         item(key = "local-models-import") {
             PanelCard {
                 Column(
@@ -394,16 +410,14 @@ fun ColabStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Pick a downloaded .safetensors, .ckpt, or FLUX .gguf checkpoint from your phone. " +
-                            "Files are streamed read-only via SAF in resumable 16 MiB SHA-256 verified chunks " +
-                            "without copying or deleting the original file.",
+                        text = t(UiKey.colabLocalModelsBody),
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                     )
                     Button(
                         onClick = { localModelLauncher.launch(arrayOf("*/*")) },
                         enabled = !busy,
-                    ) { Text("Import Model File") }
+                    ) { Text(t(UiKey.colabImportModelFile)) }
                 }
             }
         }
@@ -429,7 +443,7 @@ fun ColabStudioScreen(
         }
 
         // 3. Curated Model Catalog
-        item(key = "catalog-label") { OneUiSectionLabel("Text-to-Image model catalog") }
+        item(key = "catalog-label") { OneUiSectionLabel(t(UiKey.colabCatalogTitle)) }
         items(ColabBridge.MODEL_CATALOG, key = { it.id }) { model ->
             val isActive = colab.modelId.equals(model.id, ignoreCase = true)
             val isLoaded = inventory.loadedModelId?.equals(model.id, ignoreCase = true) == true
@@ -447,8 +461,8 @@ fun ColabStudioScreen(
             )
         }
 
-        // 3. Custom Model & Generation Defaults
-        item(key = "custom-label") { OneUiSectionLabel("Custom model & defaults") }
+        // 4. Custom Model & Generation Defaults
+        item(key = "custom-label") { OneUiSectionLabel(t(UiKey.colabCustomDefaultsTitle)) }
         item(key = "custom-card") {
             PanelCard {
                 Column(
@@ -461,7 +475,7 @@ fun ColabStudioScreen(
                         singleLine = true,
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("HuggingFace ID or .safetensors URL") },
+                        label = { Text(t(UiKey.colabCustomModelLabel)) },
                         placeholder = { Text("owner/repo or https://.../model.safetensors") },
                         textStyle = MonoIdStyle,
                     )
@@ -472,11 +486,11 @@ fun ColabStudioScreen(
                         OutlinedButton(
                             onClick = { viewModel.selectModel(customModelDraft) },
                             enabled = !busy && customModelDraft.isNotBlank(),
-                        ) { Text("Select") }
+                        ) { Text(t(UiKey.colabSelect)) }
                         Button(
                             onClick = { viewModel.installAndWarmUpModel(customModelDraft) },
                             enabled = canRunColab && !busy && customModelDraft.isNotBlank(),
-                        ) { Text("Install & Warm Up") }
+                        ) { Text(t(UiKey.colabInstallWarmUp)) }
                     }
                 }
                 TechnicalDivider()
@@ -485,7 +499,7 @@ fun ColabStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Default size",
+                        text = t(UiKey.colabDefaultSize),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -504,7 +518,7 @@ fun ColabStudioScreen(
                     }
 
                     Text(
-                        text = "Default inference steps",
+                        text = t(UiKey.colabDefaultSteps),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -517,13 +531,13 @@ fun ColabStudioScreen(
                                 selected = colab.defaultSteps == step,
                                 onClick = { viewModel.setDefaultSteps(step) },
                                 enabled = !busy,
-                                label = { Text(if (step == 0) "Auto" else "$step", style = MonoMetricStyle) },
+                                label = { Text(if (step == 0) t(UiKey.colabAutoSteps) else "$step", style = MonoMetricStyle) },
                             )
                         }
                     }
 
                     Text(
-                        text = "Generation timeout",
+                        text = t(UiKey.colabGenTimeout),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -548,16 +562,16 @@ fun ColabStudioScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "HuggingFace Token (HF_TOKEN)",
+                            text = t(UiKey.colabHfTokenTitle),
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
                         )
                         if (colab.hasHfToken) {
-                            StatusBadge(text = "SAVED (KEYSTORE)", color = extras.success)
+                            StatusBadge(text = "KEYSTORE", color = extras.success)
                         }
                     }
                     Text(
-                        text = "Needed for gated models like FLUX.1-schnell. Encrypted with Android Keystore AES-256-GCM.",
+                        text = t(UiKey.colabHfTokenBody),
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )
@@ -580,10 +594,10 @@ fun ColabStudioScreen(
                                 hfTokenDraft = ""
                             },
                             enabled = hfTokenDraft.isNotBlank(),
-                        ) { Text("Save") }
+                        ) { Text(t(UiKey.actionSave)) }
                         if (colab.hasHfToken) {
                             TextButton(onClick = viewModel::clearHfToken) {
-                                Text("Clear", color = MaterialTheme.colorScheme.error)
+                                Text(t(UiKey.actionDelete), color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -609,14 +623,14 @@ fun ColabStudioScreen(
                         onClick = { confirmClearCache = true },
                         enabled = canRunColab && !busy,
                     ) {
-                        Text("Clear Colab Model Cache", color = MaterialTheme.colorScheme.error)
+                        Text(t(UiKey.colabClearCache), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
         }
 
-        // 4. Test Generator
-        item(key = "test-label") { OneUiSectionLabel("Test generator") }
+        // 5. Test Generator
+        item(key = "test-label") { OneUiSectionLabel(t(UiKey.colabTestGeneratorTitle)) }
         item(key = "test-card") {
             PanelCard {
                 Column(
@@ -624,7 +638,12 @@ fun ColabStudioScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Active: ${colab.modelId} · ${colab.defaultSize} · ${if (colab.defaultSteps == 0) "Auto steps" else "${colab.defaultSteps} steps"}",
+                        text = t(
+                            UiKey.colabActiveSummary,
+                            colab.modelId,
+                            colab.defaultSize,
+                            if (colab.defaultSteps == 0) t(UiKey.colabAutoSteps) else "${colab.defaultSteps}",
+                        ),
                         style = MonoMetricStyle,
                         color = extras.mutedText,
                     )
@@ -635,7 +654,7 @@ fun ColabStudioScreen(
                         minLines = 2,
                         maxLines = 4,
                         enabled = !busy,
-                        label = { Text("Prompt (English recommended)") },
+                        label = { Text(t(UiKey.colabPromptLabel)) },
                         placeholder = { Text("minimalist developer desk at night, soft blue light") },
                     )
                     OutlinedTextField(
@@ -644,7 +663,7 @@ fun ColabStudioScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !busy,
-                        label = { Text("Negative prompt (optional)") },
+                        label = { Text(t(UiKey.colabNegativePromptLabel)) },
                         placeholder = { Text("blurry, low quality, watermark") },
                     )
                     Row(
@@ -654,19 +673,19 @@ fun ColabStudioScreen(
                         Button(
                             onClick = { viewModel.generateTestImage(testPromptDraft, testNegativeDraft) },
                             enabled = canRunColab && !busy && testPromptDraft.isNotBlank(),
-                        ) { Text("Generate Test Image") }
+                        ) { Text(t(UiKey.colabGenerateTestImage)) }
                         if (busy) {
                             OutlinedButton(
                                 onClick = viewModel::stopCurrentAction,
                                 colors = ButtonDefaults.outlinedButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error,
                                 ),
-                            ) { Text("Stop") }
+                            ) { Text(t(UiKey.actionStop)) }
                         }
                     }
                     if (!output.isNullOrBlank()) {
                         LogConsoleBlock(
-                            text = output.orEmpty().take(1_600),
+                            text = ColabBridge.formatTailLog(output.orEmpty(), 3_500),
                             textColor = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -674,15 +693,15 @@ fun ColabStudioScreen(
             }
         }
 
-        // 5. Generated Images Gallery
+        // 6. Generated Images Gallery
         item(key = "gallery-label") {
-            OneUiSectionLabel("Generated images (${galleryImages.size})")
+            OneUiSectionLabel(t(UiKey.colabGalleryTitle, galleryImages.size))
         }
         if (galleryImages.isEmpty()) {
             item(key = "gallery-empty") {
                 PanelCard {
                     Text(
-                        text = "No images saved in /workspace/images yet. Generate a test image above or ask Chat with image_generate enabled.",
+                        text = t(UiKey.colabGalleryEmpty),
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                         modifier = Modifier.padding(16.dp),
@@ -779,16 +798,16 @@ private fun LocalModelCard(
                 Button(
                     onClick = onUploadAndWarmUp,
                     enabled = canRunColab && !busy,
-                ) { Text("Upload & Warm Up") }
+                ) { Text(t(UiKey.colabUploadWarmUp)) }
                 OutlinedButton(
                     onClick = onUseOnColab,
                     enabled = !busy,
-                ) { Text("Use on Colab") }
+                ) { Text(t(UiKey.colabUseOnColab)) }
                 TextButton(
                     onClick = onRemove,
                     enabled = !busy,
                 ) {
-                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                    Text(t(UiKey.colabRemove), color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -868,17 +887,17 @@ private fun ModelCatalogCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (isActive) {
-                    OutlinedButton(onClick = {}, enabled = false) { Text("Selected") }
+                    OutlinedButton(onClick = {}, enabled = false) { Text(t(UiKey.colabSelected)) }
                 } else {
-                    OutlinedButton(onClick = onSelect, enabled = !busy) { Text("Select") }
+                    OutlinedButton(onClick = onSelect, enabled = !busy) { Text(t(UiKey.colabSelect)) }
                 }
                 Button(
                     onClick = onInstallAndWarmUp,
                     enabled = canRunColab && !busy,
-                ) { Text("Install & Warm Up") }
+                ) { Text(t(UiKey.colabInstallWarmUp)) }
                 if (busy && isActive) {
                     TextButton(onClick = onStop) {
-                        Text("Stop", color = MaterialTheme.colorScheme.error)
+                        Text(t(UiKey.actionStop), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }

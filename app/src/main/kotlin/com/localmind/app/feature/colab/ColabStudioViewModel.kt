@@ -783,16 +783,16 @@ class ColabStudioViewModel(
             val out = listOf(result.stdout.trim(), result.stderr.trim())
                 .filter { it.isNotEmpty() }
                 .joinToString("\n")
-            if (out.isNotEmpty()) out else "exit ${result.exitCode}"
+            if (out.isNotEmpty()) ColabBridge.stripAnsi(out) else "exit ${result.exitCode}"
         }
         is RuntimeExecResult.Failed -> buildString {
-            append(result.message)
-            result.hint?.let { append("\n").append(it) }
+            append(ColabBridge.stripAnsi(result.message))
+            result.hint?.let { append("\n").append(ColabBridge.stripAnsi(it)) }
         }
         is RuntimeExecResult.TimedOut -> buildString {
             append("Timed out after ${result.timeoutMs / 1000}s.")
-            if (result.stdout.isNotBlank()) append("\n").append(result.stdout.trim())
-            if (result.stderr.isNotBlank()) append("\n").append(result.stderr.trim())
+            if (result.stdout.isNotBlank()) append("\n").append(ColabBridge.stripAnsi(result.stdout.trim()))
+            if (result.stderr.isNotBlank()) append("\n").append(ColabBridge.stripAnsi(result.stderr.trim()))
         }
         is RuntimeExecResult.Cancelled -> "Stopped."
     }

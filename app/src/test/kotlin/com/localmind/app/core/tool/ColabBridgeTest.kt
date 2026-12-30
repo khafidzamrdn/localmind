@@ -399,4 +399,18 @@ class ColabBridgeTest {
         assertTrue(ColabBridge.isUploadFinalized("done\n${ColabBridge.UPLOAD_DONE_MARKER}$remotePath\n"))
         assertFalse(ColabBridge.isUploadFinalized("error"))
     }
+
+    @Test
+    fun chunkSizeIsMobileFriendlyAndAnsiTailLogCleansOutput() {
+        assertEquals(4 * 1024 * 1024, ColabBridge.UPLOAD_CHUNK_BYTES)
+
+        val colored = "\u001B[0;31mError\u001B[0m [0;32mline\r\n"
+        assertEquals("Error line\n", ColabBridge.stripAnsi(colored))
+
+        val longLog = "warning ".repeat(100) + "[0;31mREAL_ERROR_HERE[0m"
+        val tail = ColabBridge.formatTailLog(longLog, maxChars = 60)
+        assertTrue(tail.startsWith("…\n"))
+        assertTrue(tail.endsWith("REAL_ERROR_HERE"))
+        assertFalse(tail.contains("[0;31m"))
+    }
 }

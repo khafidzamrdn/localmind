@@ -69,6 +69,8 @@ import com.localmind.app.core.domain.model.ApiProvider
 import com.localmind.app.core.domain.model.ApiProviderPreset
 import com.localmind.app.core.domain.model.InferenceSource
 import com.localmind.app.core.domain.model.ProviderProtocol
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.core.ui.components.ConfirmDialog
 import com.localmind.app.core.ui.components.EmptyState
 import com.localmind.app.core.ui.components.InfoBanner
@@ -128,17 +130,17 @@ fun ProvidersScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = t(UiKey.actionBack),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "API Providers",
+                            text = t(UiKey.providersTitle),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Remote LLM endpoints & models",
+                            text = t(UiKey.providersSubtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = extras.mutedText,
                         )
@@ -155,7 +157,7 @@ fun ProvidersScreen(
                             modifier = Modifier.size(17.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Add")
+                        Text(t(UiKey.providersAdd))
                     }
                 }
             }
@@ -214,7 +216,7 @@ fun ProvidersScreen(
                 item(key = "empty") {
                     EmptyState(
                         icon = Icons.Outlined.Key,
-                        title = "No API providers yet",
+                        title = t(UiKey.providersEmptyTitle),
                         body = "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, Vikey, or any OpenAI-compatible URL " +
                             "to fetch models and chat using your API key.",
                         modifier = Modifier.padding(vertical = 24.dp),
@@ -556,7 +558,7 @@ private fun ProviderEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Add API provider" else "Edit provider") },
+        title = { Text(if (initial == null) t(UiKey.providersAddTitle) else t(UiKey.providersEditTitle)) },
         text = {
             Column(
                 modifier = Modifier

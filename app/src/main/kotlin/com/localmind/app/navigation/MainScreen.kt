@@ -60,6 +60,8 @@ import com.localmind.app.feature.activity.ActivityScreen
 import com.localmind.app.feature.activity.ActivityViewModel
 import com.localmind.app.feature.chat.ChatScreen
 import com.localmind.app.feature.chat.ChatViewModel
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.feature.colab.ColabStudioScreen
 import com.localmind.app.feature.colab.ColabStudioViewModel
 import com.localmind.app.feature.models.ModelsScreen
@@ -391,6 +393,13 @@ private fun OneUiBottomBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    val navLabel = when (destination) {
+                        Destination.Chat -> t(UiKey.navChat)
+                        Destination.Models -> t(UiKey.navModels)
+                        Destination.Tools -> t(UiKey.navTools)
+                        Destination.Activity -> t(UiKey.navActivity)
+                        Destination.Settings -> t(UiKey.navSettings)
+                    }
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -403,13 +412,13 @@ private fun OneUiBottomBar(
                     ) {
                         Icon(
                             painter = painterResource(destination.iconRes),
-                            contentDescription = destination.label,
+                            contentDescription = navLabel,
                             tint = tint,
                             modifier = Modifier.size(19.dp),
                         )
                     }
                     Text(
-                        text = destination.label,
+                        text = navLabel,
                         color = tint,
                         fontSize = 11.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,

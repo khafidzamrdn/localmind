@@ -39,6 +39,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.core.runtime.RuntimePresets
 import com.localmind.app.core.tool.ColabBridge
 import com.localmind.app.core.ui.components.KeyValueRow
@@ -86,12 +88,12 @@ fun ToolsScreen(
     }
 
     OneUiCollapsingScaffold(
-        title = "Tools",
-        subtitle = "Opt-in developer capabilities & approval gates",
+        title = t(UiKey.toolsTitle),
+        subtitle = t(UiKey.toolsSubtitle),
         modifier = modifier,
         bottomContentPadding = 160.dp,
     ) {
-        item(key = "cap-title") { OneUiSectionLabel("Agent capabilities") }
+        item(key = "cap-title") { OneUiSectionLabel(t(UiKey.toolsAgentCapabilities)) }
 
         // Workspace File Tools
         item(key = "ws-panel") {
@@ -110,9 +112,9 @@ fun ToolsScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Workspace File Tools", style = MaterialTheme.typography.titleSmall)
+                        Text(t(UiKey.toolsWorkspaceTitle), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = grant?.let { "/${it.displayName} · SAF grant" } ?: "No folder granted",
+                            text = grant?.let { "/${it.displayName} · SAF grant" } ?: t(UiKey.toolsNoFolder),
                             style = MonoMetricStyle,
                             color = extras.mutedText,
                         )
@@ -147,7 +149,7 @@ fun ToolsScreen(
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onOpenWorkspace) {
-                        Text(if (grant == null) "Choose folder →" else "Open Explorer →")
+                        Text(if (grant == null) t(UiKey.toolsChooseFolder) else t(UiKey.toolsOpenExplorer))
                     }
                 }
             }
@@ -170,7 +172,7 @@ fun ToolsScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Micro Runtime (Alpine)", style = MaterialTheme.typography.titleSmall)
+                        Text(t(UiKey.toolsMicroRuntimeTitle), style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = "shell_run · Alpine ${microStatus.alpineVersion ?: "3.25.1"} · arm64",
                             style = MonoMetricStyle,
@@ -185,7 +187,7 @@ fun ToolsScreen(
                 }
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Runtime status",
+                    label = t(UiKey.toolsRuntimeStatus),
                     value = microStatus.headline,
                     valueColor = when {
                         microStatus.ready -> extras.success
@@ -195,14 +197,14 @@ fun ToolsScreen(
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "PRoot binaries",
+                    label = t(UiKey.toolsProotBinaries),
                     value = "${microStatus.binaries.presentCount}/4 " +
                         if (microStatus.binaries.ready) "READY" else "MISSING",
                     valueColor = if (microStatus.binaries.ready) extras.success else MaterialTheme.colorScheme.error,
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Shell / Presets",
+                    label = t(UiKey.toolsShellPresets),
                     value = buildString {
                         append(
                             when {
@@ -219,7 +221,7 @@ fun ToolsScreen(
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Runtime disk",
+                    label = t(UiKey.toolsRuntimeDisk),
                     value = if (microStatus.installed) formatFileSize(microStatus.storage.totalBytes) else "—",
                 )
                 TechnicalDivider()
@@ -230,20 +232,20 @@ fun ToolsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (shellActive) "Agent shell_run active" else "Isolated · /workspace",
+                        text = if (shellActive) t(UiKey.toolsShellActive) else t(UiKey.toolsIsolatedWorkspace),
                         style = MonoMetricStyle,
                         color = extras.mutedText,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onOpenMicroRuntime) {
-                        Text("Console & Packages →")
+                        Text(t(UiKey.toolsConsolePackages))
                     }
                 }
             }
         }
 
         // Google Colab CLI & Text-to-Image Bridge (opt-in)
-        item(key = "colab-title") { OneUiSectionLabel("Google Colab CLI") }
+        item(key = "colab-title") { OneUiSectionLabel(t(UiKey.toolsColabTitle)) }
         item(key = "colab-panel") {
             PanelCard(
                 borderColor = when {
@@ -254,17 +256,17 @@ fun ToolsScreen(
             ) {
                 // Account & CLI Access
                 KeyValueRow(
-                    label = "Colab CLI",
-                    value = if (microStatus.colabCliInstalled) "INSTALLED" else "NOT INSTALLED",
+                    label = t(UiKey.toolsColabCli),
+                    value = if (microStatus.colabCliInstalled) t(UiKey.toolsInstalled) else t(UiKey.toolsNotInstalled),
                     valueColor = if (microStatus.colabCliInstalled) extras.success else extras.mutedText,
                 )
                 TechnicalDivider()
                 KeyValueRow(
-                    label = "Account",
+                    label = t(UiKey.toolsAccount),
                     value = when {
-                        microStatus.colabSignedIn && !colabAccountEmail.isNullOrBlank() -> "Signed in · $colabAccountEmail"
-                        microStatus.colabSignedIn -> "Signed in"
-                        else -> "Not signed in"
+                        microStatus.colabSignedIn && !colabAccountEmail.isNullOrBlank() -> "${t(UiKey.toolsSignedIn)} · $colabAccountEmail"
+                        microStatus.colabSignedIn -> t(UiKey.toolsSignedIn)
+                        else -> t(UiKey.toolsNotSignedIn)
                     },
                     valueColor = if (microStatus.colabSignedIn) extras.success else extras.warning,
                 )
@@ -276,7 +278,7 @@ fun ToolsScreen(
                     when {
                         !microStatus.ready -> {
                             Text(
-                                text = "Install Alpine in Micro Runtime first to use Google Colab CLI.",
+                                text = t(UiKey.toolsInstallAlpineFirst),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extras.mutedText,
                             )
@@ -290,7 +292,7 @@ fun ToolsScreen(
                                     onClick = viewModel::installColabCli,
                                     enabled = !colabBusy,
                                 ) {
-                                    Text(if (colabBusy) "Installing…" else "Install Colab CLI")
+                                    Text(if (colabBusy) t(UiKey.toolsInstalling) else t(UiKey.toolsInstallColabCli))
                                 }
                                 if (colabBusy) {
                                     OutlinedButton(
@@ -299,12 +301,12 @@ fun ToolsScreen(
                                             contentColor = MaterialTheme.colorScheme.error,
                                         ),
                                     ) {
-                                        Text("Stop")
+                                        Text(t(UiKey.actionStop))
                                     }
                                 }
                             }
                             Text(
-                                text = "Installs python3, py3-pip, and google-colab-cli inside Micro Runtime (~90 MB).",
+                                text = t(UiKey.toolsInstallColabNote),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extras.mutedText,
                             )
@@ -325,17 +327,17 @@ fun ToolsScreen(
                                     },
                                     enabled = !colabBusy,
                                 ) {
-                                    Text("1. Open Google Login")
+                                    Text(t(UiKey.toolsOpenGoogleLogin))
                                 }
                                 OutlinedButton(
                                     onClick = { clipboard.setText(AnnotatedString(pendingUrl)) },
                                     enabled = !colabBusy,
                                 ) {
-                                    Text("Copy URL")
+                                    Text(t(UiKey.toolsCopyUrl))
                                 }
                             }
                             Text(
-                                text = "Google displays 'Sign in to the gcloud CLI' — approve and copy the authorization code.",
+                                text = t(UiKey.toolsGoogleConsentNote),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extras.mutedText,
                             )
@@ -346,7 +348,7 @@ fun ToolsScreen(
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !colabBusy,
-                                label = { Text("2. Paste authorization code") },
+                                label = { Text(t(UiKey.toolsPasteAuthCode)) },
                                 textStyle = MonoIdStyle,
                             )
                             Row(
@@ -357,7 +359,7 @@ fun ToolsScreen(
                                     onClick = { viewModel.finishColabLogin(colabAuthCodeDraft) },
                                     enabled = !colabBusy && colabAuthCodeDraft.isNotBlank(),
                                 ) {
-                                    Text(if (colabBusy) "Signing in…" else "Complete Login")
+                                    Text(if (colabBusy) t(UiKey.toolsSigningIn) else t(UiKey.toolsCompleteLogin))
                                 }
                                 if (colabBusy) {
                                     OutlinedButton(
@@ -366,11 +368,11 @@ fun ToolsScreen(
                                             contentColor = MaterialTheme.colorScheme.error,
                                         ),
                                     ) {
-                                        Text("Stop")
+                                        Text(t(UiKey.actionStop))
                                     }
                                 } else {
                                     TextButton(onClick = viewModel::cancelColabLogin) {
-                                        Text("Cancel")
+                                        Text(t(UiKey.actionCancel))
                                     }
                                 }
                             }
@@ -384,7 +386,7 @@ fun ToolsScreen(
                                     onClick = viewModel::startColabLogin,
                                     enabled = !colabBusy,
                                 ) {
-                                    Text(if (colabBusy) "Preparing…" else "Sign in with Google")
+                                    Text(if (colabBusy) t(UiKey.toolsPreparing) else t(UiKey.toolsSignInGoogle))
                                 }
                                 if (colabBusy) {
                                     OutlinedButton(
@@ -393,12 +395,12 @@ fun ToolsScreen(
                                             contentColor = MaterialTheme.colorScheme.error,
                                         ),
                                     ) {
-                                        Text("Stop")
+                                        Text(t(UiKey.actionStop))
                                     }
                                 }
                             }
                             Text(
-                                text = "Credentials are stored inside Micro Runtime's private headless keyring (0600).",
+                                text = t(UiKey.toolsKeyringNote),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = extras.mutedText,
                             )
@@ -412,31 +414,31 @@ fun ToolsScreen(
                                 TextButton(
                                     onClick = viewModel::checkColabWhoami,
                                     enabled = !colabBusy,
-                                ) { Text("Whoami") }
+                                ) { Text(t(UiKey.toolsWhoami)) }
                                 TextButton(
                                     onClick = viewModel::listColabSessions,
                                     enabled = !colabBusy,
-                                ) { Text("Sessions") }
+                                ) { Text(t(UiKey.toolsSessions)) }
                                 TextButton(
                                     onClick = viewModel::checkColabUsage,
                                     enabled = !colabBusy,
-                                ) { Text("Usage") }
+                                ) { Text(t(UiKey.toolsUsage)) }
                                 TextButton(
                                     onClick = viewModel::startColabSession,
                                     enabled = !colabBusy,
-                                ) { Text("Start VM") }
+                                ) { Text(t(UiKey.toolsStartVm)) }
                                 TextButton(
                                     onClick = viewModel::checkColabStatus,
                                     enabled = !colabBusy,
-                                ) { Text("Status") }
+                                ) { Text(t(UiKey.toolsStatus)) }
                                 TextButton(
                                     onClick = viewModel::stopColabSession,
                                     enabled = !colabBusy,
-                                ) { Text("Stop GPU", color = MaterialTheme.colorScheme.error) }
+                                ) { Text(t(UiKey.toolsStopGpu), color = MaterialTheme.colorScheme.error) }
                                 TextButton(
                                     onClick = viewModel::logoutColab,
                                     enabled = !colabBusy,
-                                ) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                                ) { Text(t(UiKey.toolsSignOut), color = MaterialTheme.colorScheme.error) }
                                 if (colabBusy) {
                                     OutlinedButton(
                                         onClick = viewModel::stopColabAction,
@@ -444,7 +446,7 @@ fun ToolsScreen(
                                             contentColor = MaterialTheme.colorScheme.error,
                                         ),
                                     ) {
-                                        Text("Stop")
+                                        Text(t(UiKey.actionStop))
                                     }
                                 }
                             }
@@ -467,9 +469,9 @@ fun ToolsScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Text-to-Image via Colab", style = MaterialTheme.typography.titleSmall)
+                        Text(t(UiKey.toolsTextToImageTitle), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            text = "image_generate · ${settings.colab.gpu} · ${settings.colab.timeoutSeconds}s timeout",
+                            text = "image_generate · ${settings.colab.gpu} · ${settings.colab.timeoutSeconds}s",
                             style = MonoMetricStyle,
                             color = extras.mutedText,
                         )
@@ -486,7 +488,7 @@ fun ToolsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "GPU accelerator",
+                        text = t(UiKey.toolsGpuAccelerator),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -504,7 +506,7 @@ fun ToolsScreen(
                     }
 
                     Text(
-                        text = "Diffusers model ID",
+                        text = t(UiKey.toolsDiffusersModelId),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -528,12 +530,12 @@ fun ToolsScreen(
                         onValueChange = { colabModelDraft = it },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("HuggingFace model ID") },
+                        label = { Text(t(UiKey.toolsHfModelId)) },
                         textStyle = MonoIdStyle,
                         trailingIcon = {
                             if (colabModelDraft.trim() != settings.colab.modelId && colabModelDraft.isNotBlank()) {
                                 TextButton(onClick = { viewModel.setColabModel(colabModelDraft) }) {
-                                    Text("Save")
+                                    Text(t(UiKey.actionSave))
                                 }
                             }
                         },
@@ -544,19 +546,19 @@ fun ToolsScreen(
                         onValueChange = { colabSessionDraft = it },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Colab session name (-s)") },
+                        label = { Text(t(UiKey.toolsSessionName)) },
                         textStyle = MonoIdStyle,
                         trailingIcon = {
                             if (colabSessionDraft.trim() != settings.colab.sessionName && colabSessionDraft.isNotBlank()) {
                                 TextButton(onClick = { viewModel.setColabSession(colabSessionDraft) }) {
-                                    Text("Save")
+                                    Text(t(UiKey.actionSave))
                                 }
                             }
                         },
                     )
 
                     Text(
-                        text = "Wait timeout (per generation)",
+                        text = t(UiKey.toolsWaitTimeout),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -574,7 +576,7 @@ fun ToolsScreen(
                     }
 
                     Text(
-                        text = "Saves PNG to ${ColabBridge.OUTPUT_DIR} inside Micro Runtime (no storage permission needed).",
+                        text = t(UiKey.toolsSavesPngNote, ColabBridge.OUTPUT_DIR),
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )
@@ -585,18 +587,18 @@ fun ToolsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Button(onClick = onOpenColabStudio) {
-                            Text("Open Model Studio →")
+                            Text(t(UiKey.toolsOpenModelStudio))
                         }
                         TextButton(
                             onClick = viewModel::runColabSetup,
                             enabled = microStatus.ready && !colabBusy,
-                        ) { Text("Setup script") }
+                        ) { Text(t(UiKey.toolsSetupScript)) }
                     }
 
                     if (!colabOutput.isNullOrBlank()) {
                         Spacer(Modifier.height(2.dp))
                         LogConsoleBlock(
-                            text = colabOutput.orEmpty().take(1_200),
+                            text = ColabBridge.formatTailLog(colabOutput.orEmpty(), 2_500),
                             textColor = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -621,7 +623,7 @@ fun ToolsScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Web Fetch", style = MaterialTheme.typography.titleSmall)
+                        Text(t(UiKey.toolsWebFetchTitle), style = MaterialTheme.typography.titleSmall)
                         Text(
                             text = "web_fetch · public HTTP/HTTPS GET",
                             style = MonoMetricStyle,
@@ -635,8 +637,7 @@ fun ToolsScreen(
                 }
                 TechnicalDivider()
                 Text(
-                    text = "Lets local or API models request a public URL and receive cleaned plain text (max 4,000 chars). " +
-                        "Local/private IPs are blocked and every fetch always requires your tap.",
+                    text = t(UiKey.toolsWebFetchBody),
                     style = MaterialTheme.typography.bodySmall,
                     color = extras.mutedText,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -645,7 +646,7 @@ fun ToolsScreen(
         }
 
         // Execution Policy
-        item(key = "policy-title") { OneUiSectionLabel("Execution policy") }
+        item(key = "policy-title") { OneUiSectionLabel(t(UiKey.toolsExecutionPolicy)) }
         item(key = "policy-panel") {
             PanelCard {
                 Row(
@@ -653,9 +654,9 @@ fun ToolsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Smart auto-run (read-only)", style = MaterialTheme.typography.bodyMedium)
+                        Text(t(UiKey.toolsSmartAutoRun), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "Auto-run safe reads (file_list, file_read, file_search, ls/cat/git status). Writes, deletes, web_fetch & image_generate always prompt.",
+                            text = t(UiKey.toolsSmartAutoRunBody),
                             style = MaterialTheme.typography.labelSmall,
                             color = extras.mutedText,
                         )
@@ -667,9 +668,9 @@ fun ToolsScreen(
                     )
                 }
                 TechnicalDivider()
-                KeyValueRow(label = "Step budget per request", value = "6 steps")
+                KeyValueRow(label = t(UiKey.toolsStepBudget), value = "6")
                 TechnicalDivider()
-                KeyValueRow(label = "Consecutive failure stop", value = "2 failures")
+                KeyValueRow(label = t(UiKey.toolsFailureStop), value = "2")
                 TechnicalDivider()
                 Row(
                     modifier = Modifier
@@ -678,13 +679,13 @@ fun ToolsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Configure cloud / Vikey endpoints",
+                        text = t(UiKey.toolsConfigureProviders),
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = onOpenProviders) {
-                        Text("API Providers →")
+                        Text(t(UiKey.toolsApiProvidersLink))
                     }
                 }
             }

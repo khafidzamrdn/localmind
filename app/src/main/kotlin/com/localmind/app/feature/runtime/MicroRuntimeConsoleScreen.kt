@@ -53,6 +53,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
+import com.localmind.app.core.i18n.UiKey
+import com.localmind.app.core.i18n.t
 import com.localmind.app.core.runtime.AlpineReleaseSpec
 import com.localmind.app.core.runtime.RuntimeExecResult
 import com.localmind.app.core.runtime.RuntimePresets
@@ -100,13 +102,8 @@ fun MicroRuntimeConsoleScreen(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text("Reset Micro Runtime?") },
-            text = {
-                Text(
-                    "This removes the installed Alpine rootfs and runtime caches. " +
-                        "Files inside /workspace are preserved.",
-                )
-            },
+            title = { Text(t(UiKey.runtimeResetTitle)) },
+            text = { Text(t(UiKey.runtimeResetBody)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -117,11 +114,11 @@ fun MicroRuntimeConsoleScreen(
                         containerColor = MaterialTheme.colorScheme.error,
                     ),
                 ) {
-                    Text("Reset")
+                    Text(t(UiKey.runtimeReset))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showResetDialog = false }) { Text(t(UiKey.actionCancel)) }
             },
         )
     }
@@ -143,17 +140,17 @@ fun MicroRuntimeConsoleScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back to tools",
+                        contentDescription = t(UiKey.actionBack),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Micro Runtime",
+                        text = t(UiKey.runtimeTitle),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Alpine Linux ARM64 · PRoot internal runtime",
+                        text = t(UiKey.runtimeSubtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.mutedText,
                     )
@@ -169,7 +166,7 @@ fun MicroRuntimeConsoleScreen(
             }
         }
 
-        item(key = "status-label") { OneUiSectionLabel("Runtime & storage") }
+        item(key = "status-label") { OneUiSectionLabel(t(UiKey.runtimeStorageSection)) }
         item(key = "status-card") {
             PanelCard(
                 borderColor = if (status.ready) extras.success.copy(alpha = 0.45f) else extras.glassBorder,
@@ -336,7 +333,7 @@ fun MicroRuntimeConsoleScreen(
             }
         }
 
-        item(key = "presets-label") { OneUiSectionLabel("Package presets") }
+        item(key = "presets-label") { OneUiSectionLabel(t(UiKey.runtimePackagePresets)) }
         item(key = "presets-card") {
             PanelCard {
                 RuntimePresets.ALL.forEachIndexed { index, preset ->
@@ -379,7 +376,7 @@ fun MicroRuntimeConsoleScreen(
             }
         }
 
-        item(key = "console-label") { OneUiSectionLabel("Run a command") }
+        item(key = "console-label") { OneUiSectionLabel(t(UiKey.runtimeRunCommand)) }
         item(key = "console-card") {
             PanelCard {
                 Column(
