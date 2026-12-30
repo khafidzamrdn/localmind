@@ -88,7 +88,7 @@ fun SettingsScreen(
     val appVersion = remember(context) {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "0.6.0" }
+        }.getOrNull().orEmpty().ifBlank { "0.6.1" }
     }
 
     var promptDraft by remember(settings.systemPrompt) { mutableStateOf(settings.systemPrompt) }
@@ -233,7 +233,7 @@ fun SettingsScreen(
                                 providers.isNotEmpty() ->
                                     "Using local inference · tap Manage to switch or fetch models"
                                 else ->
-                                    "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, or Custom URL"
+                                    "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, Vikey, or Custom URL"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = extras.mutedText,
@@ -507,8 +507,12 @@ fun SettingsScreen(
                     icon = Icons.Outlined.Public,
                     title = t(UiKey.settingsNetwork),
                     summary = when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null && settings.webFetchEnabled ->
+                            "Opt-in API (${activeProvider.name}) and approval-only web_fetch enabled."
                         settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null ->
                             "Opt-in requests go directly to ${activeProvider.name} (${activeProvider.normalizedBaseUrl})."
+                        settings.webFetchEnabled ->
+                            "Local inference active. web_fetch tool enabled (every URL waits for approval; private IPs blocked)."
                         providers.isNotEmpty() ->
                             "Idle while using local inference. Used only when fetching models or chatting with a remote model."
                         else ->
@@ -516,12 +520,12 @@ fun SettingsScreen(
                     },
                     state = when {
                         settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null -> "active"
-                        providers.isNotEmpty() -> "opt-in"
+                        settings.webFetchEnabled || providers.isNotEmpty() -> "opt-in"
                         else -> t(UiKey.settingsStateOff)
                     },
                     tone = when {
                         settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null -> MaterialTheme.colorScheme.secondary
-                        providers.isNotEmpty() -> extras.warning
+                        settings.webFetchEnabled || providers.isNotEmpty() -> extras.warning
                         else -> extras.mutedText
                     },
                 )
@@ -724,12 +728,15 @@ fun SettingsScreen(
                 BackendRow(
                     "Network",
                     when {
+                        settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null && settings.webFetchEnabled ->
+                            "Opt-in API (${activeProvider.name}) + web_fetch"
                         settings.inferenceSource == InferenceSource.REMOTE && activeProvider != null ->
                             "Opt-in API (${activeProvider.name})"
+                        settings.webFetchEnabled -> "Opt-in web_fetch (approval-only)"
                         providers.isNotEmpty() -> "Opt-in (idle in local mode)"
-                        else -> "Idle · opt-in for API providers"
+                        else -> "Idle · opt-in for API / web_fetch"
                     },
-                    if (settings.inferenceSource == InferenceSource.REMOTE) extras.warning else MaterialTheme.colorScheme.secondary,
+                    if (settings.inferenceSource == InferenceSource.REMOTE || settings.webFetchEnabled) extras.warning else MaterialTheme.colorScheme.secondary,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -749,6 +756,35 @@ fun SettingsScreen(
         item(key = "about-title") { ScreenSectionTitle(t(UiKey.settingsAbout)) }
         item(key = "about") {
             SettingsCard {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(bottom = 10.dp),
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, extras.border),
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                            com.localmind.app.core.ui.components.LocalMindMark(size = 17.dp)
+                        }
+                    }
+                    Column {
+                        Text(
+                            text = "LocalMind",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Technical Workstation · L>_",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = extras.mutedText,
+                        )
+                    }
+                }
                 AboutRow(t(UiKey.settingsVersion), appVersion)
                 AboutRow(t(UiKey.settingsPackage), context.packageName)
                 AboutRow(t(UiKey.settingsMinAndroid), "10 (API 29)")

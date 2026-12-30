@@ -1,20 +1,21 @@
 package com.localmind.app.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.Memory
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.localmind.app.core.i18n.UiKey
+import androidx.annotation.DrawableRes
+import com.localmind.app.R
 
+/**
+ * Top-level workstation destinations mapped 1:1 to LocalMind's 5 areas.
+ * Projects (Workspace Explorer), Termux Console, and API Providers are
+ * first-class sub-routes reachable in one tap.
+ */
 enum class Destination(
     val route: String,
-    val labelKey: UiKey,
-    val icon: ImageVector,
+    val label: String,
+    @DrawableRes val iconRes: Int,
 ) {
-    Chat("chat", UiKey.navChat, Icons.Outlined.ChatBubbleOutline),
-    Projects("projects", UiKey.navProjects, Icons.Outlined.Folder),
-    Models("models", UiKey.navModels, Icons.Outlined.Memory),
-    Settings("settings", UiKey.navSettings, Icons.Outlined.Settings),
+    Chat("chat", "Chat", R.drawable.ic_lm_chat),
+    Models("models", "Models", R.drawable.ic_lm_models),
+    Tools("tools", "Tools", R.drawable.ic_lm_tools),
+    Activity("activity", "Activity", R.drawable.ic_lm_activity),
+    Settings("settings", "Settings", R.drawable.ic_lm_settings),
 }

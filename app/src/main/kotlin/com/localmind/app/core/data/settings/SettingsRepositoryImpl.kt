@@ -113,6 +113,10 @@ class SettingsRepositoryImpl(
         context.settingsDataStore.edit { prefs -> prefs[Keys.AGENT_AUTO_READ_ONLY] = enabled }
     }
 
+    override suspend fun setWebFetchEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { prefs -> prefs[Keys.WEB_FETCH_ENABLED] = enabled }
+    }
+
     private fun Preferences.toSettings(): AppSettings {
         val defaults = AppSettings()
         return AppSettings(
@@ -132,6 +136,7 @@ class SettingsRepositoryImpl(
             remoteThinkingEnabled = this[Keys.REMOTE_THINKING_ENABLED] ?: defaults.remoteThinkingEnabled,
             toolsEnabled = this[Keys.AGENT_TOOLS_ENABLED] ?: defaults.toolsEnabled,
             agentAutoReadOnly = this[Keys.AGENT_AUTO_READ_ONLY] ?: defaults.agentAutoReadOnly,
+            webFetchEnabled = this[Keys.WEB_FETCH_ENABLED] ?: defaults.webFetchEnabled,
             generation = GenerationParams(
                 temperature = (this[Keys.TEMPERATURE] ?: defaults.generation.temperature.toFloat()).toDouble(),
                 topP = (this[Keys.TOP_P] ?: defaults.generation.topP.toFloat()).toDouble(),
@@ -170,5 +175,6 @@ class SettingsRepositoryImpl(
         val LOW_MEMORY = booleanPreferencesKey("runtime_low_memory")
         val AGENT_TOOLS_ENABLED = booleanPreferencesKey("agent_tools_enabled")
         val AGENT_AUTO_READ_ONLY = booleanPreferencesKey("agent_auto_read_only")
+        val WEB_FETCH_ENABLED = booleanPreferencesKey("web_fetch_enabled")
     }
 }

@@ -11,13 +11,15 @@ data class ToolCall(
     val path: String? get() = arguments["path"] as? String
     val content: String? get() = arguments["content"] as? String
     val query: String? get() = arguments["query"] as? String
+    val url: String? get() = arguments["url"] as? String
     val purpose: String? get() = (arguments["purpose"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** Short display label describing the target (command, path, or search query). */
+    /** Short display label describing the target (command, path, query, or URL). */
     fun targetSummary(): String = when (name) {
         ToolRegistry.TERMUX_RUN -> command.orEmpty()
         ToolRegistry.FILE_SEARCH -> query.orEmpty()
         ToolRegistry.FILE_LIST -> path?.takeIf { it.isNotBlank() } ?: "/"
+        ToolRegistry.WEB_FETCH -> url.orEmpty()
         else -> path.orEmpty()
     }
 }
@@ -162,6 +164,10 @@ object ToolCallParser {
                 val content = map["content"] as? String
                 if (!WorkspacePathValidator.isSafeFilePath(path) || content == null) return null
                 if (content.length > MAX_WRITE_CHARS) return null
+            }
+            ToolRegistry.WEB_FETCH -> {
+                val url = map["url"] as? String
+                if (!WebFetchClient.isAllowedUrlSyntax(url)) return null
             }
         }
 

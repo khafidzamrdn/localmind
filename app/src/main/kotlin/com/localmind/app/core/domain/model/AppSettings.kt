@@ -59,6 +59,8 @@ data class AppSettings(
      * commands never run.
      */
     val agentAutoReadOnly: Boolean = true,
+    /** Opt-in web_fetch tool; every request always waits for explicit user approval. */
+    val webFetchEnabled: Boolean = false,
 ) {
     companion object {
         val DEFAULT_SYSTEM_PROMPT = """

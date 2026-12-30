@@ -8,16 +8,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
@@ -42,9 +45,11 @@ import com.localmind.app.core.domain.model.ChatMessage
 import com.localmind.app.core.domain.model.MessageRole
 import com.localmind.app.core.domain.model.MessageStatus
 import com.localmind.app.core.tool.ToolCallParser
+import com.localmind.app.core.ui.components.LocalMindMark
 import com.localmind.app.core.ui.components.MarkdownText
 import com.localmind.app.core.ui.components.MetaChip
 import com.localmind.app.core.ui.theme.LocalMindExtras
+import com.localmind.app.core.ui.theme.MonoMetricStyle
 import com.localmind.app.core.util.ThinkingParser
 import kotlinx.coroutines.delay
 
@@ -112,6 +117,7 @@ private fun UserBubble(
         Surface(
             color = extras.userBubble,
             shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.dp, extras.border),
             modifier = Modifier.widthIn(max = 520.dp),
         ) {
             SelectionContainer {
@@ -119,7 +125,7 @@ private fun UserBubble(
                     text = message.content,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                 )
             }
         }
@@ -166,34 +172,43 @@ private fun AssistantBubble(
         }
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            AssistantAvatar()
-            Text(
-                text = modelLabel ?: "LocalMind",
-                style = MaterialTheme.typography.labelMedium,
-                color = extras.mutedText,
-            )
-            if (message.status == MessageStatus.STOPPED) {
-                MetaChip(t(UiKey.chatStopped))
-            } else if (message.status == MessageStatus.ERROR) {
-                MetaChip(t(UiKey.chatIncomplete), tint = MaterialTheme.colorScheme.error)
+    val split = remember(message.content) { ThinkingParser.split(message.content) }
+    val toolSplit = remember(split.answer) { ToolCallParser.split(split.answer) }
+    val visibleAnswer = toolSplit.visibleText
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        // Crisp 2dp left technical rail replacing heavy consumer bubble card.
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .padding(top = 2.dp)
+                .background(extras.border),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                AssistantAvatar()
+                Text(
+                    text = modelLabel ?: "LocalMind",
+                    style = MonoMetricStyle,
+                    color = extras.mutedText,
+                )
+                if (message.status == MessageStatus.STOPPED) {
+                    MetaChip(t(UiKey.chatStopped))
+                } else if (message.status == MessageStatus.ERROR) {
+                    MetaChip(t(UiKey.chatIncomplete), tint = MaterialTheme.colorScheme.error)
+                }
             }
-        }
-        Spacer(Modifier.size(6.dp))
-        val split = remember(message.content) { ThinkingParser.split(message.content) }
-        val toolSplit = remember(split.answer) { ToolCallParser.split(split.answer) }
-        val visibleAnswer = toolSplit.visibleText
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, extras.border.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Spacer(Modifier.size(6.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
                 if (split.hasReasoning) {
                     ThinkingSection(
                         reasoning = split.reasoning,
@@ -201,7 +216,7 @@ private fun AssistantBubble(
                         hasAnswer = visibleAnswer.isNotBlank(),
                         stateKey = message.id,
                     )
-                    if (visibleAnswer.isNotBlank()) Spacer(Modifier.size(10.dp))
+                    if (visibleAnswer.isNotBlank()) Spacer(Modifier.size(8.dp))
                 }
                 if (visibleAnswer.isNotBlank()) {
                     MarkdownText(text = visibleAnswer)
@@ -209,7 +224,7 @@ private fun AssistantBubble(
                     MarkdownText(text = message.content)
                 }
                 if (toolSplit.hasBlock) {
-                    if (visibleAnswer.isNotBlank() || split.hasReasoning) Spacer(Modifier.size(10.dp))
+                    if (visibleAnswer.isNotBlank() || split.hasReasoning) Spacer(Modifier.size(8.dp))
                     ToolCallCard(
                         call = toolSplit.call,
                         rawBlock = toolSplit.rawBlock,
@@ -222,22 +237,22 @@ private fun AssistantBubble(
                     )
                 }
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            SmallAction(
-                icon = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = "Copy response",
-                onClick = {
-                    clipboard.setText(AnnotatedString(visibleAnswer))
-                    copied = true
-                },
-            )
-            if (canRetry) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 SmallAction(
-                    icon = Icons.Outlined.Refresh,
-                    contentDescription = "Regenerate response",
-                    onClick = onRetry,
+                    icon = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = "Copy response",
+                    onClick = {
+                        clipboard.setText(AnnotatedString(visibleAnswer))
+                        copied = true
+                    },
                 )
+                if (canRetry) {
+                    SmallAction(
+                        icon = Icons.Outlined.Refresh,
+                        contentDescription = "Regenerate response",
+                        onClick = onRetry,
+                    )
+                }
             }
         }
     }
@@ -251,50 +266,58 @@ fun StreamingBubble(
     modifier: Modifier = Modifier,
 ) {
     val extras = LocalMindExtras.current
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            AssistantAvatar()
-            Text(
-                text = modelLabel ?: "LocalMind",
-                style = MaterialTheme.typography.labelMedium,
-                color = extras.mutedText,
-            )
-            Text(
-                text = statusLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        Spacer(Modifier.size(6.dp))
-        val split = remember(text) { ThinkingParser.split(text) }
-        val toolSplit = remember(split.answer) { ToolCallParser.split(split.answer) }
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, extras.border.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+    val split = remember(text) { ThinkingParser.split(text) }
+    val toolSplit = remember(split.answer) { ToolCallParser.split(split.answer) }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .padding(top = 2.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                AssistantAvatar()
+                Text(
+                    text = modelLabel ?: "LocalMind",
+                    style = MonoMetricStyle,
+                    color = extras.mutedText,
+                )
+                Text(
+                    text = statusLabel,
+                    style = MonoMetricStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.size(6.dp))
             if (text.isBlank()) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     repeat(3) { index ->
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
                                 .background(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f + index * 0.2f),
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f + index * 0.25f),
                                     CircleShape,
                                 ),
                         )
                     }
                 }
             } else {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     if (split.hasReasoning || split.isThinking) {
                         ThinkingSection(
                             reasoning = split.reasoning,
@@ -312,8 +335,8 @@ fun StreamingBubble(
                     if (toolSplit.hasBlock) {
                         if (toolSplit.visibleText.isNotBlank()) Spacer(Modifier.size(8.dp))
                         Text(
-                            text = "Preparing a Termux command…",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "Preparing tool call…",
+                            style = MonoMetricStyle,
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -325,18 +348,15 @@ fun StreamingBubble(
 
 @Composable
 private fun AssistantAvatar() {
-    Box(
-        modifier = Modifier
-            .size(24.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-        contentAlignment = Alignment.Center,
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.small,
+        border = BorderStroke(1.dp, LocalMindExtras.current.border),
+        modifier = Modifier.size(22.dp),
     ) {
-        Icon(
-            imageVector = Icons.Outlined.AutoAwesome,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(13.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            LocalMindMark(size = 13.dp)
+        }
     }
 }
 

@@ -34,6 +34,9 @@ class ConversationRepositoryImpl(
     override suspend fun getMessages(conversationId: String): List<ChatMessage> =
         messageDao.getForConversation(conversationId).map { it.toDomain() }
 
+    override fun observeToolMessages(limit: Int): Flow<List<ChatMessage>> =
+        messageDao.observeToolMessages(limit).map { rows -> rows.map { it.toDomain() } }
+
     override suspend fun createConversation(title: String, modelId: String?): Conversation {
         val now = System.currentTimeMillis()
         val conversation = Conversation(

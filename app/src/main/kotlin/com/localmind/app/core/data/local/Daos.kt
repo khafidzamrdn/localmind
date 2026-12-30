@@ -56,6 +56,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY id ASC")
     suspend fun getForConversation(conversationId: String): List<MessageEntity>
 
+    @Query("SELECT * FROM messages WHERE role = 'TOOL' ORDER BY id DESC LIMIT :limit")
+    fun observeToolMessages(limit: Int = 100): Flow<List<MessageEntity>>
+
     @Insert
     suspend fun insert(message: MessageEntity): Long
 

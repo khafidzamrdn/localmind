@@ -215,7 +215,7 @@ fun ProvidersScreen(
                     EmptyState(
                         icon = Icons.Outlined.Key,
                         title = "No API providers yet",
-                        body = "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, or any OpenAI-compatible URL " +
+                        body = "Add OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, Vikey, or any OpenAI-compatible URL " +
                             "to fetch models and chat using your API key.",
                         modifier = Modifier.padding(vertical = 24.dp),
                     ) {

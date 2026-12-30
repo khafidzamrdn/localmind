@@ -18,6 +18,9 @@ interface ConversationRepository {
 
     suspend fun getMessages(conversationId: String): List<ChatMessage>
 
+    /** Returns newest tool execution result messages across all conversations. */
+    fun observeToolMessages(limit: Int = 100): Flow<List<ChatMessage>>
+
     suspend fun createConversation(title: String, modelId: String?): Conversation
 
     suspend fun renameConversation(conversationId: String, title: String)

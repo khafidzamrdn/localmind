@@ -90,6 +90,7 @@ import com.localmind.app.core.util.formatFileSize
 @Composable
 fun ModelsScreen(
     viewModel: ModelsViewModel,
+    onManageProviders: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val models by viewModel.models.collectAsStateWithLifecycle()
@@ -160,6 +161,33 @@ fun ModelsScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "api-providers-shortcut") {
+                    com.localmind.app.core.ui.components.PanelCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Remote API Providers",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "OpenAI, Gemini, OpenRouter, Anthropic, Vikey & Custom",
+                                    style = com.localmind.app.core.ui.theme.MonoMetricStyle,
+                                    color = LocalMindExtras.current.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = onManageProviders) {
+                                Text("Manage →")
+                            }
+                        }
+                    }
+                }
                 item(key = "banner") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         InfoBanner(

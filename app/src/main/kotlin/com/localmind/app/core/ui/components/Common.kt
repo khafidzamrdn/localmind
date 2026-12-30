@@ -41,22 +41,22 @@ fun StatusPill(
 ) {
     Surface(
         modifier = modifier,
-        color = color.copy(alpha = 0.12f),
-        shape = CircleShape,
+        color = color.copy(alpha = 0.14f),
+        shape = MaterialTheme.shapes.extraSmall,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(6.dp)
-                    .background(color, CircleShape),
+                    .size(5.dp)
+                    .background(color, MaterialTheme.shapes.extraSmall),
             )
             Text(
                 text = text.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                style = com.localmind.app.core.ui.theme.MonoMetricStyle,
                 color = color,
                 maxLines = 1,
             )

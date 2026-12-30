@@ -34,4 +34,6 @@ interface SettingsRepository {
     suspend fun setToolsEnabled(enabled: Boolean)
 
     suspend fun setAgentAutoReadOnly(enabled: Boolean)
+
+    suspend fun setWebFetchEnabled(enabled: Boolean)
 }

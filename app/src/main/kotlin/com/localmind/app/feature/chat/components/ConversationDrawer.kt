@@ -3,7 +3,7 @@ package com.localmind.app.feature.chat.components
 import com.localmind.app.core.i18n.UiKey
 import com.localmind.app.core.i18n.t
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -49,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.localmind.app.core.domain.model.Conversation
 import com.localmind.app.core.ui.components.ConfirmDialog
+import com.localmind.app.core.ui.components.LocalMindMark
 import com.localmind.app.core.ui.components.TextInputDialog
 import com.localmind.app.core.ui.theme.LocalMindExtras
 import com.localmind.app.core.util.ConversationGroup
@@ -81,18 +80,15 @@ fun ConversationDrawerContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center,
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, extras.border),
+                modifier = Modifier.size(34.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(17.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    LocalMindMark(size = 19.dp)
+                }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

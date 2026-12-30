@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -78,8 +77,10 @@ import com.localmind.app.core.tool.CommandPolicy
 import com.localmind.app.core.tool.ToolCallParser
 import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.ui.components.InfoBanner
+import com.localmind.app.core.ui.components.LocalMindMark
 import com.localmind.app.core.ui.components.TextInputDialog
 import com.localmind.app.core.ui.theme.LocalMindExtras
+import com.localmind.app.core.ui.theme.MonoMetricStyle
 import com.localmind.app.core.util.formatTokenCount
 import com.localmind.app.feature.chat.components.ChatComposer
 import com.localmind.app.feature.chat.components.ConversationDrawerContent
@@ -198,6 +199,8 @@ fun ChatScreen(
             "Creates or overwrites this file inside your granted workspace. Review the preview before applying."
         pendingToolCall.name == ToolRegistry.FILE_DELETE ->
             "Deletes this file from your granted workspace. This cannot be undone."
+        pendingToolCall.name == ToolRegistry.WEB_FETCH ->
+            "Fetches public HTTP/HTTPS page text (max 4,000 chars). Local/private IPs are blocked."
         ToolRegistry.isReadOnlyFileTool(pendingToolCall.name) ->
             if (settings.agentAutoReadOnly) "Read-only workspace action · may auto-run in smart mode."
             else "Read-only workspace action · waits for approval."
@@ -516,7 +519,7 @@ private fun ChatHeader(
                     )
                     Text(
                         text = "$modelLabel · $statusLabel",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MonoMetricStyle,
                         color = extras.mutedText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -524,7 +527,7 @@ private fun ChatHeader(
                     if (isDemoEngine) {
                         Text(
                             text = "DEMO",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MonoMetricStyle,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
                     }
@@ -579,7 +582,7 @@ private fun ContextUsageBar(used: Int, total: Int, fraction: Float) {
         )
         Text(
             text = "${formatTokenCount(used)} / ${formatTokenCount(total)} ctx",
-            style = MaterialTheme.typography.labelSmall,
+            style = MonoMetricStyle,
             color = extras.mutedText,
         )
     }
@@ -669,18 +672,15 @@ private fun EmptyChat(
             .padding(horizontal = 22.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-            contentAlignment = Alignment.Center,
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.dp, extras.border),
+            modifier = Modifier.size(56.dp),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(26.dp),
-            )
+            Box(contentAlignment = Alignment.Center) {
+                com.localmind.app.core.ui.components.LocalMindMark(size = 30.dp)
+            }
         }
         Spacer(Modifier.height(18.dp))
         Text(

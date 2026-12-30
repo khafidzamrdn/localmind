@@ -20,16 +20,17 @@ and a **SAF-scoped Projects workspace** with file tools (`file_list`, `file_read
 | Workspace & file tools | SAF folder grant, file explorer, preview, `file_list`/`file_read`/`file_search` (auto-run read-only) and `file_write`/`file_delete` (approval-gated) |
 | Termux tools | Opt-in, off by default; smart mode auto-runs read-only steps, writes need approval |
 | Agent budget | 6 steps per request; stops after 2 consecutive failures or a repeated call |
-| Network permission | **Opt-in `INTERNET`** — only used when fetching models or chatting with a selected remote API provider |
+| Network permission | **Opt-in `INTERNET`** — only used for selected remote API providers or approval-gated `web_fetch` calls |
+| Design system | Technical Modernism (flat M3 dark/light tokens, custom **`L>_`** mark & geometric icons, `Chat · Models · Tools · Activity · Settings`) |
 
 See [docs/MILESTONE-3.md](docs/MILESTONE-3.md), [docs/MILESTONE-2.md](docs/MILESTONE-2.md), and
 [docs/MILESTONE-1.md](docs/MILESTONE-1.md) for historical build reports.
 
 ## What works in this build
 
-- **Chat** with streamed responses, stop generation, regenerate, copy response, copy code, edit a user message
-  and resend, **file attachments** (text/code files attached via SAF document picker), and automatic scroll that
-  does not hijack position while reading older messages.
+- **Chat** with streamed responses, left-rail Technical Modernism assistant messages, stop generation, regenerate,
+  copy response, copy code, edit a user message and resend, **file attachments** (text/code files attached via SAF
+  document picker), and automatic scroll that does not hijack position while reading older messages.
 - **Markdown rendering** with headings, lists, quotes, tables, links, inline code, fenced code blocks with
   heuristic syntax highlighting and a copy action.
 - **Conversation history drawer** with **title & message-content search**, pin, rename, delete, grouping by date
@@ -37,19 +38,23 @@ See [docs/MILESTONE-3.md](docs/MILESTONE-3.md), [docs/MILESTONE-2.md](docs/MILES
 - **Model registry and runtime** with Android SAF import, persisted read grants, GGUF header validation,
   per-model context/threads/batch configuration, load/unload with pre-load memory estimate, and real local CPU
   inference through the bundled llama.cpp JNI backend.
-- **Remote API providers (opt-in)** via **Settings → API providers** or the Chat model picker: presets for
-  OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, and Custom URLs (including Ollama / LM Studio). API keys
-  are encrypted at rest with **Android Keystore AES-256-GCM**. Supports dynamic `/models` fetching, SSE streaming,
-  reasoning blocks (`<thinking>`), and instant stop cancellation.
-- **Projects / Workspace tab** with SAF folder grant (`OpenDocumentTree`), persisted read/write URI permission,
-  interactive file & folder browser, filename filter, text file preview dialog, and opt-in workspace file tools
-  toggle.
+- **Remote API providers (opt-in)** via **Models → API providers**, **Settings → API providers**, or the Chat
+  model picker: presets for OpenAI, Gemini, OpenRouter, Anthropic, Groq, DeepSeek, Vikey, Vikey Plan, and Custom
+  URLs (including Ollama / LM Studio). API keys are encrypted at rest with **Android Keystore AES-256-GCM**.
+  Supports dynamic `/models` fetching, SSE streaming, reasoning blocks (`<thinking>`), and instant stop cancellation.
+- **Tools tab & Projects workspace** with organized registry toggles for Workspace File Tools (`OpenDocumentTree`
+  folder grant, explorer, preview), Termux Shell Bridge, and opt-in **`web_fetch`** URL reader.
+- **Activity tab** displaying tool execution counts, system/RAM meter, status filters (`All`, `OK`, `Failed`,
+  `Blocked`, `Declined`), and expandable monospace log rows with copy support.
 - **Agent tools (opt-in)**:
   - **Workspace file tools** strictly confined inside the granted folder (path-traversal rejected): `file_list`,
     `file_read`, `file_search` (may auto-run in smart mode); `file_write` (with content preview) and `file_delete`
     always require explicit user approval.
   - **Termux command bridge** (`termux_run`) with risk policy, read-only auto-run allowlist, hard-block list,
-    step budget (6), and manual Termux console in Settings.
+    step budget (6), and manual Termux console.
+  - **Web Fetch (`web_fetch`)** — opt-in, off by default, strictly approval-gated HTTP/HTTPS GET reader with
+    SSRF guards (blocks `localhost`, `.local`, loopback/private/link-local IPs and validates redirect hops),
+    HTML-to-text cleaning, and 4,000-character context cap.
 - **Settings** persisted with DataStore: dark/light/system theme, 5-language UI selector, system prompt, sampling
   parameters, context length, live tool & network policy status, storage usage, delete all chats, backend status,
   and dynamic app version info.

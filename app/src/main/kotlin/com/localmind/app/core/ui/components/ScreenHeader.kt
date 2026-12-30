@@ -54,8 +54,8 @@ fun ScreenSectionTitle(
 ) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        style = com.localmind.app.core.ui.theme.SectionOverlineStyle,
         color = LocalMindExtras.current.mutedText,
-        modifier = modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 2.dp, top = 16.dp, bottom = 6.dp),
     )
 }

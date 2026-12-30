@@ -34,19 +34,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.localmind.app.R
 import com.localmind.app.core.domain.model.ChatMessage
 import com.localmind.app.core.tool.ToolCall
 import com.localmind.app.core.tool.ToolRegistry
 import com.localmind.app.core.tool.ToolResultCodec
-import com.localmind.app.core.tool.ToolResultContent
 import com.localmind.app.core.tool.ToolStatus
 import com.localmind.app.core.ui.components.StatusPill
 import com.localmind.app.core.ui.theme.LocalMindExtras
+import com.localmind.app.core.ui.theme.MonoLogStyle
 import kotlinx.coroutines.delay
 
 /** How the card inside an assistant bubble should behave right now. */
@@ -75,17 +76,24 @@ fun ToolCallCard(
 ) {
     val extras = LocalMindExtras.current
     val isFileTool = call != null && ToolRegistry.isFileTool(call.name)
+    val iconRes = when {
+        call?.name == ToolRegistry.WEB_FETCH -> R.drawable.ic_lm_globe
+        isFileTool -> R.drawable.ic_lm_folder
+        else -> R.drawable.ic_lm_terminal
+    }
     val headerTitle = when (call?.name) {
         ToolRegistry.FILE_LIST -> "List workspace folder"
         ToolRegistry.FILE_READ -> "Read workspace file"
         ToolRegistry.FILE_SEARCH -> "Search workspace"
         ToolRegistry.FILE_WRITE -> "Write workspace file"
         ToolRegistry.FILE_DELETE -> "Delete workspace file"
+        ToolRegistry.WEB_FETCH -> "Fetch web URL"
         else -> t(UiKey.chatToolCommand)
     }
     val actionLabel = when (call?.name) {
         ToolRegistry.FILE_WRITE -> "Apply write"
         ToolRegistry.FILE_DELETE -> "Delete file"
+        ToolRegistry.WEB_FETCH -> "Allow fetch"
         ToolRegistry.FILE_READ, ToolRegistry.FILE_LIST, ToolRegistry.FILE_SEARCH -> "Allow"
         else -> t(UiKey.chatToolRun)
     }
@@ -98,7 +106,7 @@ fun ToolCallCard(
         Column(modifier = Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.Terminal,
+                    painter = painterResource(iconRes),
                     contentDescription = null,
                     tint = if (call?.name == ToolRegistry.FILE_DELETE) {
                         MaterialTheme.colorScheme.error
@@ -232,7 +240,11 @@ fun ToolCallCard(
                                 strokeWidth = 2.dp,
                             )
                             Text(
-                                text = if (isFileTool) "Running in workspace…" else "Running in Termux…",
+                                text = when {
+                                    call?.name == ToolRegistry.WEB_FETCH -> "Fetching URL…"
+                                    isFileTool -> "Running in workspace…"
+                                    else -> "Running in Termux…"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -262,6 +274,12 @@ fun ToolResultBubble(
     }
 
     val data = remember(message.content) { ToolResultCodec.decode(message.content) }
+    val resultIconRes = when {
+        data?.command?.startsWith("http://", ignoreCase = true) == true ||
+            data?.command?.startsWith("https://", ignoreCase = true) == true -> R.drawable.ic_lm_globe
+        data?.command?.startsWith("file_", ignoreCase = true) == true -> R.drawable.ic_lm_folder
+        else -> R.drawable.ic_lm_terminal
+    }
     val pillColor = when (data?.status) {
         ToolStatus.OK -> MaterialTheme.colorScheme.secondary
         ToolStatus.DECLINED -> extras.mutedText
@@ -279,7 +297,7 @@ fun ToolResultBubble(
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Outlined.Terminal,
+                        painter = painterResource(resultIconRes),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp),
@@ -309,7 +327,7 @@ fun ToolResultBubble(
                     Spacer(Modifier.size(6.dp))
                     Text(
                         text = message.content,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MonoLogStyle,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     return@Column
@@ -318,7 +336,7 @@ fun ToolResultBubble(
                 Spacer(Modifier.size(6.dp))
                 Text(
                     text = data.command,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MonoLogStyle,
                     color = extras.mutedText,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -405,7 +423,7 @@ private fun TerminalBlock(text: String, tone: androidx.compose.ui.graphics.Color
         SelectionContainer {
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                style = MonoLogStyle,
                 color = tone,
                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
             )

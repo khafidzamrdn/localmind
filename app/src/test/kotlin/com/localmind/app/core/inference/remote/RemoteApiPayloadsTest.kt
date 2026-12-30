@@ -190,4 +190,19 @@ class RemoteApiPayloadsTest {
         )
         assertEquals("HTTP 500 from provider", RemoteApiPayloads.formatHttpError(500, ""))
     }
+
+    @Test
+    fun vikeyPresetsMatchOfficialEndpoints() {
+        val vikey = com.localmind.app.core.domain.model.ApiProviderPreset.ALL.first { it.id == "vikey" }
+        assertEquals("Vikey", vikey.name)
+        assertEquals("https://api.vikey.ai/v1", normalizeBaseUrl(vikey.baseUrl + "/"))
+        assertEquals(ProviderProtocol.OPENAI_COMPATIBLE, vikey.protocol)
+        assertTrue(vikey.suggestedModels.contains("vikey/agent-gpt"))
+
+        val vikeyPlan = com.localmind.app.core.domain.model.ApiProviderPreset.ALL.first { it.id == "vikey-plan" }
+        assertEquals("Vikey Plan", vikeyPlan.name)
+        assertEquals("https://api-plan.vikey.ai/v1", normalizeBaseUrl(vikeyPlan.baseUrl + "/chat/completions"))
+        assertEquals(ProviderProtocol.OPENAI_COMPATIBLE, vikeyPlan.protocol)
+        assertTrue(vikeyPlan.suggestedModels.contains("vikey/plan"))
+    }
 }

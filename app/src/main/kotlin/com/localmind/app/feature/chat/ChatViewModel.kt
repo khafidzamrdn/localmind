@@ -409,6 +409,10 @@ class ChatViewModel(
         if (ToolRegistry.isFileTool(call.name)) {
             return performWorkspaceToolCall(conversationId, call, config, auto)
         }
+        if (call.name == ToolRegistry.WEB_FETCH) {
+            if (auto) return false
+            return performWebFetchCall(conversationId, call, config)
+        }
 
         if (call.name != ToolRegistry.TERMUX_RUN) return false
         val command = call.command?.takeIf { it.isNotBlank() } ?: return false
@@ -608,6 +612,49 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun performWebFetchCall(
+        conversationId: String,
+        call: com.localmind.app.core.tool.ToolCall,
+        config: AppSettings,
+    ): Boolean {
+        if (!config.webFetchEnabled) return false
+        val url = call.url?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+
+        agentSteps++
+        _agentStep.value = agentSteps.coerceAtMost(MAX_AGENT_STEPS)
+        _toolRunning.value = true
+        _error.value = null
+        _status.value = ChatStatus.RunningTool
+
+        try {
+            val resultObj = com.localmind.app.core.tool.WebFetchClient.fetch(url).fold(
+                onSuccess = { (text, truncated) ->
+                    val note = if (truncated) {
+                        "truncated to ${com.localmind.app.core.tool.WebFetchClient.MAX_OUTPUT_CHARS} chars"
+                    } else {
+                        null
+                    }
+                    ToolResultCodec.workspaceOk(call, text, note = note, auto = false)
+                },
+                onFailure = { err ->
+                    ToolResultCodec.workspaceError(call, err.message ?: "Failed to fetch URL.", auto = false)
+                },
+            )
+            if (conversationRepository.getConversation(conversationId) == null) return false
+            consecutiveFailures = if (resultObj.status == ToolStatus.OK) 0 else consecutiveFailures + 1
+            addToolResult(
+                conversationId = conversationId,
+                content = ToolResultCodec.encode(resultObj),
+                status = MessageStatus.COMPLETE,
+                modelId = config.activeModelId,
+            )
+            return true
+        } finally {
+            _toolRunning.value = false
+            if (_status.value != ChatStatus.Error) _status.value = ChatStatus.Idle
+        }
+    }
+
     private fun canAutoContinue(): Boolean =
         agentSteps < MAX_AGENT_STEPS && consecutiveFailures < MAX_CONSECUTIVE_FAILURES
 
@@ -751,6 +798,7 @@ class ChatViewModel(
             termuxEnabled = termuxActive,
             workspaceEnabled = workspaceActive,
             workspaceName = grant?.displayName,
+            webFetchEnabled = config.webFetchEnabled,
         )
         val systemPrompt = if (toolPrompt.isNotBlank()) {
             config.systemPrompt.trimEnd() + "\n\n" + toolPrompt.trim()

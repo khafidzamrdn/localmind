@@ -19,6 +19,7 @@ object ToolRegistry {
     const val FILE_SEARCH = "file_search"
     const val FILE_WRITE = "file_write"
     const val FILE_DELETE = "file_delete"
+    const val WEB_FETCH = "web_fetch"
 
     val FILE_TOOLS: Set<String> = setOf(
         FILE_LIST,
@@ -42,14 +43,16 @@ object ToolRegistry {
         termuxEnabled = true,
         workspaceEnabled = false,
         workspaceName = null,
+        webFetchEnabled = false,
     )
 
     fun buildSystemPrompt(
         termuxEnabled: Boolean,
         workspaceEnabled: Boolean,
         workspaceName: String? = null,
+        webFetchEnabled: Boolean = false,
     ): String {
-        if (!termuxEnabled && !workspaceEnabled) return ""
+        if (!termuxEnabled && !workspaceEnabled && !webFetchEnabled) return ""
         val schemas = buildList {
             if (termuxEnabled) {
                 add(
@@ -74,12 +77,17 @@ object ToolRegistry {
                     """{"type":"function","function":{"name":"file_delete","description":"Delete a file inside the granted project workspace '$label'. Always requires user approval.","parameters":{"type":"object","properties":{"path":{"type":"string","description":"Relative file path inside the workspace."},"purpose":{"type":"string","description":"Short reason."}},"required":["path"]}}}""",
                 )
             }
+            if (webFetchEnabled) {
+                add(
+                    """{"type":"function","function":{"name":"web_fetch","description":"Fetch a public HTTP/HTTPS web page or documentation URL and return cleaned plain text (max 4000 chars). Always requires explicit user approval.","parameters":{"type":"object","properties":{"url":{"type":"string","description":"Public http:// or https:// URL to read."},"purpose":{"type":"string","description":"One short sentence describing why this URL is needed."}},"required":["url"]}}}""",
+                )
+            }
         }
 
-        val example = if (workspaceEnabled) {
-            """{"name": "file_list", "arguments": {"path": "", "purpose": "list files in the project root"}}"""
-        } else {
-            """{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}"""
+        val example = when {
+            workspaceEnabled -> """{"name": "file_list", "arguments": {"path": "", "purpose": "list files in the project root"}}"""
+            termuxEnabled -> """{"name": "termux_run", "arguments": {"command": "ls -la ~", "purpose": "list the home directory"}}"""
+            else -> """{"name": "web_fetch", "arguments": {"url": "https://example.com", "purpose": "read documentation"}}"""
         }
 
         return buildString {
@@ -91,6 +99,9 @@ object ToolRegistry {
             }
             if (termuxEnabled) {
                 appendLine("Termux shell is available (bash, no root, working directory ~).")
+            }
+            if (webFetchEnabled) {
+                appendLine("web_fetch is available for reading public HTTP/HTTPS pages after user approval.")
             }
             appendLine("You are provided with function signatures within <tools></tools> XML tags:")
             appendLine("<tools>")
@@ -106,13 +117,18 @@ object ToolRegistry {
             val readOnlyDesc = buildList {
                 if (workspaceEnabled) add("file_list, file_read, file_search")
                 if (termuxEnabled) add("read-only termux_run commands")
-            }.joinToString(", and ")
-            appendLine("- Read-only tools ($readOnlyDesc) may run automatically.")
+            }
+            if (readOnlyDesc.isNotEmpty()) {
+                appendLine("- Read-only tools (${readOnlyDesc.joinToString(", and ")}) may run automatically.")
+            }
             val writeDesc = buildList {
                 if (workspaceEnabled) add("file_write, file_delete")
+                if (webFetchEnabled) add("web_fetch")
                 if (termuxEnabled) add("commands that modify the system")
-            }.joinToString(", and ")
-            appendLine("- ${writeDesc.replaceFirstChar { it.uppercase() }} always require user approval.")
+            }
+            if (writeDesc.isNotEmpty()) {
+                appendLine("- ${writeDesc.joinToString(", and ").replaceFirstChar { it.uppercase() }} always require user approval.")
+            }
             if (termuxEnabled) {
                 appendLine("- Blocked commands never run. If a call is blocked or declined, accept it and adapt.")
             }
@@ -136,5 +152,6 @@ object ToolRegistry {
         FILE_SEARCH,
         FILE_WRITE,
         FILE_DELETE,
+        WEB_FETCH,
     )
 }
