@@ -304,6 +304,7 @@ fun MainScreen() {
                                 ColabStudioViewModel(
                                     settingsRepository = app.container.settingsRepository,
                                     microRuntimeManager = app.container.microRuntimeManager,
+                                    contentResolver = app.contentResolver,
                                 )
                             }
                         }

@@ -187,7 +187,7 @@ class RootfsInstaller(
                 instanceFollowRedirects = false
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "LocalMind/0.7.2 (+https://github.com/khafidzamrdn/localmind)")
+                setRequestProperty("User-Agent", "LocalMind/0.7.3 (+https://github.com/khafidzamrdn/localmind)")
             }
             try {
                 val code = conn.responseCode

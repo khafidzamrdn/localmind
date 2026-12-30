@@ -227,6 +227,9 @@ class ColabBridgeTest {
         assertTrue(File(scriptDir, "prepare_model.py").isFile)
         assertTrue(File(scriptDir, "inspect_models.py").isFile)
         assertTrue(File(scriptDir, "clear_cache.py").isFile)
+        assertTrue(File(scriptDir, "upload_probe.py").isFile)
+        assertTrue(File(scriptDir, "upload_append.py").isFile)
+        assertTrue(File(scriptDir, "upload_finalize.py").isFile)
         assertTrue(File(workspaceDir, "images").isDirectory)
 
         val genModified = File(scriptDir, "generate.py").lastModified()
@@ -240,10 +243,20 @@ class ColabBridgeTest {
         assertTrue(installNoTok.contains("colab new -s 's1' --gpu L4"))
         assertTrue(installNoTok.contains("--timeout 900 -s 's1' -f /root/localmind-colab/prepare_model.py"))
         assertFalse(installNoTok.contains("HF_TOKEN"))
+        assertFalse(installNoTok.contains("LM_FAMILY"))
 
-        val installCpuTok = ColabBridge.buildInstallModelCommand("s2", "CPU", "black-forest-labs/FLUX.1-schnell", "hf_abc'123")
+        val installCpuTok = ColabBridge.buildInstallModelCommand("s2", "CPU", "black-forest-labs/FLUX.1-schnell", "hf_abc'123", familyHint = "AUTO")
         assertFalse(installCpuTok.contains("--gpu"))
         assertTrue(installCpuTok.contains("--env HF_TOKEN='hf_abc'\"'\"'123'"))
+        assertFalse(installCpuTok.contains("LM_FAMILY"))
+
+        val installFamily = ColabBridge.buildInstallModelCommand(
+            sessionName = "s3",
+            gpu = "T4",
+            modelId = "/content/localmind_models/flux1-dev-Q4_K_S.gguf",
+            familyHint = "FLUX_GGUF",
+        )
+        assertTrue(installFamily.contains("--env LM_FAMILY='FLUX_GGUF'"))
 
         val inspect = ColabBridge.buildInspectModelsCommand("s1")
         assertTrue(inspect.contains("-f /root/localmind-colab/inspect_models.py"))
@@ -267,10 +280,25 @@ class ColabBridgeTest {
             hfToken = "hf_secret",
             guidance = 0.0,
             seed = 42L,
+            familyHint = "SDXL",
         )
         assertTrue(genExtra.contains("--env LM_GUIDANCE=0.0"))
         assertTrue(genExtra.contains("--env LM_SEED=42"))
         assertTrue(genExtra.contains("--env HF_TOKEN='hf_secret'"))
+        assertTrue(genExtra.contains("--env LM_FAMILY='SDXL'"))
+
+        val genAuto = ColabBridge.buildGenerateCommand(
+            sessionName = "s1",
+            gpu = "T4",
+            modelId = "Lykon/dreamshaper-8",
+            prompt = "clean UI",
+            negativePrompt = "",
+            size = "512x512",
+            steps = 4,
+            timestampMillis = 1000L,
+            familyHint = "AUTO",
+        )
+        assertFalse(genAuto.contains("LM_FAMILY"))
     }
 
     @Test
@@ -293,5 +321,82 @@ class ColabBridgeTest {
         assertEquals("stabilityai/sdxl-turbo", inv.cachedModels[0].id)
         assertEquals(7_400_000_000L, inv.cachedModels[0].sizeBytes)
         assertEquals("Lykon/dreamshaper-8", inv.cachedModels[1].id)
+    }
+
+    @Test
+    fun localModelFileValidationSanitizationAndFamilyDefaultsWork() {
+        assertTrue(ColabBridge.isSupportedLocalModelFile("ponyDiffusionV6XL.safetensors"))
+        assertTrue(ColabBridge.isSupportedLocalModelFile("MODEL.CKPT"))
+        assertTrue(ColabBridge.isSupportedLocalModelFile("flux1-schnell-Q4_K_S.gguf"))
+        assertFalse(ColabBridge.isSupportedLocalModelFile("notes.txt"))
+        assertFalse(ColabBridge.isSupportedLocalModelFile("weights.bin"))
+
+        assertEquals(
+            "my_model_v1.safetensors",
+            ColabBridge.sanitizeModelFileName("../../dir/my model v1!.safetensors"),
+        )
+        assertEquals(
+            "flux_q4.gguf",
+            ColabBridge.sanitizeModelFileName("C:\\Downloads\\flux q4.GGUF"),
+        )
+        assertEquals(
+            "model.ckpt",
+            ColabBridge.sanitizeModelFileName("... .ckpt"),
+        )
+        assertEquals(
+            "${ColabBridge.REMOTE_MODELS_DIR}/animagine_xl.safetensors",
+            ColabBridge.remoteModelPathFor("animagine xl.safetensors"),
+        )
+
+        assertEquals("FLUX_GGUF", ColabBridge.defaultFamilyHintFor("flux1-dev-Q4.gguf", 6_000_000_000L))
+        assertEquals("SDXL", ColabBridge.defaultFamilyHintFor("pony_v6.safetensors", 6_500_000_000L))
+        assertEquals("SDXL", ColabBridge.defaultFamilyHintFor("custom_xl.safetensors", 2_000_000_000L))
+        assertEquals("AUTO", ColabBridge.defaultFamilyHintFor("dreamshaper_8.safetensors", 2_100_000_000L))
+    }
+
+    @Test
+    fun uploadCommandsAndResponseParsersWorkSafely() {
+        val remotePath = "${ColabBridge.REMOTE_MODELS_DIR}/test_model.safetensors"
+        val probe = ColabBridge.buildUploadProbeCommand("s1", "T4", remotePath, 4096L, 1024)
+        assertTrue(probe.contains("colab new -s 's1' --gpu T4"))
+        assertTrue(probe.contains("-f /root/localmind-colab/upload_probe.py"))
+        assertTrue(probe.contains("--env LM_REMOTE_PATH='$remotePath'"))
+        assertTrue(probe.contains("--env LM_TOTAL_SIZE=4096"))
+        assertTrue(probe.contains("--env LM_CHUNK_SIZE=1024"))
+
+        val probeCpu = ColabBridge.buildUploadProbeCommand("s1", "CPU", remotePath, 4096L)
+        assertFalse(probeCpu.contains("--gpu"))
+
+        val chunk = ColabBridge.buildUploadChunkCommand("s1", "$remotePath.part", "ABCDEF01", 1024L)
+        assertTrue(chunk.contains("colab upload -s 's1' ${ColabBridge.LOCAL_UPLOAD_CHUNK_PATH} ${ColabBridge.REMOTE_TEMP_CHUNK_PATH}"))
+        assertTrue(chunk.contains("-f /root/localmind-colab/upload_append.py"))
+        assertTrue(chunk.contains("--env LM_PART='$remotePath.part'"))
+        assertTrue(chunk.contains("--env LM_SHA256='abcdef01'"))
+        assertTrue(chunk.contains("--env LM_OFFSET=1024"))
+
+        val finalize = ColabBridge.buildUploadFinalizeCommand("s1", remotePath, 4096L)
+        assertTrue(finalize.contains("-f /root/localmind-colab/upload_finalize.py"))
+        assertTrue(finalize.contains("--env LM_REMOTE_PATH='$remotePath'"))
+        assertTrue(finalize.contains("--env LM_TOTAL_SIZE=4096"))
+
+        assertEquals(
+            UploadProbeResult("COMPLETE", 4096L),
+            ColabBridge.parseUploadProbe("${ColabBridge.UPLOAD_STATE_MARKER}COMPLETE\n${ColabBridge.UPLOAD_OFFSET_MARKER}4096"),
+        )
+        assertEquals(
+            UploadProbeResult("RESUME", 16_777_216L),
+            ColabBridge.parseUploadProbe("${ColabBridge.UPLOAD_STATE_MARKER}resume\n${ColabBridge.UPLOAD_OFFSET_MARKER}16777216"),
+        )
+        assertEquals(
+            UploadProbeResult("START", 0L),
+            ColabBridge.parseUploadProbe("${ColabBridge.UPLOAD_STATE_MARKER}START\n${ColabBridge.UPLOAD_OFFSET_MARKER}-5"),
+        )
+        assertNull(ColabBridge.parseUploadProbe("${ColabBridge.UPLOAD_STATE_MARKER}UNKNOWN"))
+        assertNull(ColabBridge.parseUploadProbe("no markers"))
+
+        assertTrue(ColabBridge.isChunkAppended("ok\n${ColabBridge.CHUNK_OK_MARKER}16777216\n"))
+        assertFalse(ColabBridge.isChunkAppended("error"))
+        assertTrue(ColabBridge.isUploadFinalized("done\n${ColabBridge.UPLOAD_DONE_MARKER}$remotePath\n"))
+        assertFalse(ColabBridge.isUploadFinalized("error"))
     }
 }

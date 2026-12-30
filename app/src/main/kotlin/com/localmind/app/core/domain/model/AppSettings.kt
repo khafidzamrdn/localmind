@@ -36,6 +36,17 @@ data class RuntimeDefaults(
     val lowMemory: Boolean = false,
 )
 
+/** Metadata for a local Text-to-Image checkpoint imported via SAF for upload to Colab. */
+data class ColabLocalModel(
+    val id: String,
+    val displayName: String,
+    val uriString: String,
+    val sizeBytes: Long,
+    val remotePath: String,
+    val familyHint: String = "AUTO",
+    val importedAt: Long = System.currentTimeMillis(),
+)
+
 /** Settings for the opt-in Google Colab text-to-image bridge via Micro Runtime (`google-colab-cli`). */
 data class ColabSettings(
     val enabled: Boolean = false,
@@ -46,6 +57,8 @@ data class ColabSettings(
     val defaultSize: String = "512x512",
     val defaultSteps: Int = 0,
     val hasHfToken: Boolean = false,
+    val modelFamilyHint: String = "AUTO",
+    val localModels: List<ColabLocalModel> = emptyList(),
 )
 
 data class AppSettings(

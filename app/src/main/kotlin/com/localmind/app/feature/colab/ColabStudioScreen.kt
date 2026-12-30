@@ -3,6 +3,8 @@ package com.localmind.app.feature.colab
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -65,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.localmind.app.core.domain.model.ColabLocalModel
 import com.localmind.app.core.tool.ColabBridge
 import com.localmind.app.core.tool.ColabImageModel
 import com.localmind.app.core.ui.components.KeyValueRow
@@ -90,6 +93,7 @@ fun ColabStudioScreen(
     val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val busyActionLabel by viewModel.busyActionLabel.collectAsStateWithLifecycle()
+    val uploadProgress by viewModel.uploadProgress.collectAsStateWithLifecycle()
     val output by viewModel.output.collectAsStateWithLifecycle()
     val inventory by viewModel.inventory.collectAsStateWithLifecycle()
     val galleryImages by viewModel.galleryImages.collectAsStateWithLifecycle()
@@ -97,6 +101,10 @@ fun ColabStudioScreen(
     val extras = LocalMindExtras.current
     val colab = settings.colab
     val canRunColab = microStatus.ready && microStatus.colabCliInstalled && microStatus.colabSignedIn
+
+    val localModelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(viewModel::importLocalModel) }
 
     var sessionDraft by remember(colab.sessionName) { mutableStateOf(colab.sessionName) }
     var customModelDraft by remember { mutableStateOf("") }
@@ -230,7 +238,15 @@ fun ColabStudioScreen(
                                 ),
                             ) { Text("Stop") }
                         }
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        val progress = uploadProgress
+                        if (progress != null) {
+                            LinearProgressIndicator(
+                                progress = { progress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -369,7 +385,50 @@ fun ColabStudioScreen(
             }
         }
 
-        // 2. Curated Model Catalog
+        // 2. Local model files (import to Colab)
+        item(key = "local-models-label") { OneUiSectionLabel("Local model files (import to Colab)") }
+        item(key = "local-models-import") {
+            PanelCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Pick a downloaded .safetensors, .ckpt, or FLUX .gguf checkpoint from your phone. " +
+                            "Files are streamed read-only via SAF in resumable 16 MiB SHA-256 verified chunks " +
+                            "without copying or deleting the original file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.mutedText,
+                    )
+                    Button(
+                        onClick = { localModelLauncher.launch(arrayOf("*/*")) },
+                        enabled = !busy,
+                    ) { Text("Import Model File") }
+                }
+            }
+        }
+        items(colab.localModels, key = { "local-${it.id}" }) { localModel ->
+            val isActive = colab.modelId == localModel.remotePath
+            val isLoaded = inventory.loadedModelId == localModel.remotePath
+            val isOnColab = inventory.cachedModels.any {
+                it.id.equals(localModel.remotePath, ignoreCase = true) ||
+                    it.id.equals(localModel.displayName, ignoreCase = true)
+            }
+            LocalModelCard(
+                model = localModel,
+                isActive = isActive,
+                isLoaded = isLoaded,
+                isOnColab = isOnColab,
+                canRunColab = canRunColab,
+                busy = busy,
+                onSelectFamily = { hint -> viewModel.updateLocalModelFamily(localModel.id, hint) },
+                onUploadAndWarmUp = { viewModel.uploadAndWarmUpLocalModel(localModel) },
+                onUseOnColab = { viewModel.selectLocalModel(localModel) },
+                onRemove = { viewModel.removeLocalModel(localModel.id) },
+            )
+        }
+
+        // 3. Curated Model Catalog
         item(key = "catalog-label") { OneUiSectionLabel("Text-to-Image model catalog") }
         items(ColabBridge.MODEL_CATALOG, key = { it.id }) { model ->
             val isActive = colab.modelId.equals(model.id, ignoreCase = true)
@@ -637,6 +696,100 @@ fun ColabStudioScreen(
                     onOpen = { viewerFile = file },
                     onDelete = { pendingDeleteFile = file },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalModelCard(
+    model: ColabLocalModel,
+    isActive: Boolean,
+    isLoaded: Boolean,
+    isOnColab: Boolean,
+    canRunColab: Boolean,
+    busy: Boolean,
+    onSelectFamily: (String) -> Unit,
+    onUploadAndWarmUp: () -> Unit,
+    onUseOnColab: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val extras = LocalMindExtras.current
+    PanelCard(
+        borderColor = when {
+            isLoaded -> extras.success.copy(alpha = 0.55f)
+            isActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else -> extras.glassBorder
+        },
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = model.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${formatFileSize(model.sizeBytes)} · ${model.remotePath}",
+                        style = MonoIdStyle,
+                        color = extras.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                when {
+                    isLoaded -> StatusBadge(text = "IN GPU", color = extras.success)
+                    isActive -> StatusBadge(text = "ACTIVE", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            if (isOnColab) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StatusBadge(text = "ON COLAB", color = extras.success)
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ColabBridge.FAMILY_HINTS.forEach { hint ->
+                    FilterChip(
+                        selected = model.familyHint == hint,
+                        onClick = { onSelectFamily(hint) },
+                        enabled = !busy,
+                        label = { Text(hint, style = MonoMetricStyle) },
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onUploadAndWarmUp,
+                    enabled = canRunColab && !busy,
+                ) { Text("Upload & Warm Up") }
+                OutlinedButton(
+                    onClick = onUseOnColab,
+                    enabled = !busy,
+                ) { Text("Use on Colab") }
+                TextButton(
+                    onClick = onRemove,
+                    enabled = !busy,
+                ) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

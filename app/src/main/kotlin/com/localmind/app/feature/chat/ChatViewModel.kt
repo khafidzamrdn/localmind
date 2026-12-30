@@ -750,6 +750,7 @@ class ChatViewModel(
             size = call.imageSize ?: colab.defaultSize,
             steps = call.steps ?: colab.defaultSteps.takeIf { it > 0 },
             hfToken = hfToken,
+            familyHint = colab.modelFamilyHint.takeIf { it != "AUTO" },
         )
         val timeoutMs = colab.timeoutSeconds.coerceIn(60, 600) * 1_000L
 

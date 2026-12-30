@@ -34,10 +34,16 @@ data class ColabRemoteInventory(
     val cachedModels: List<ColabCachedModel> = emptyList(),
 )
 
+/** Result of probing the remote Colab VM before starting a chunked model upload. */
+data class UploadProbeResult(
+    val state: String,
+    val offsetBytes: Long,
+)
+
 /**
  * Builds safe, single-line Micro Runtime commands for driving `google-colab-cli`
- * (`colab new`, `colab exec`, `colab status`, `colab stop`, `colab download`)
- * to install, warm up, inspect, and run text-to-image models on a remote Colab GPU.
+ * (`colab new`, `colab exec`, `colab status`, `colab stop`, `colab download`, `colab upload`)
+ * to install, upload, warm up, inspect, and run text-to-image models on a remote Colab GPU.
  *
  * Security notes:
  * - All prompt/model/session arguments are single-quote escaped for bash and
@@ -54,6 +60,14 @@ object ColabBridge {
     const val PREPARE_SCRIPT_PATH = "/root/localmind-colab/prepare_model.py"
     const val INSPECT_SCRIPT_PATH = "/root/localmind-colab/inspect_models.py"
     const val CLEAR_CACHE_SCRIPT_PATH = "/root/localmind-colab/clear_cache.py"
+    const val UPLOAD_PROBE_SCRIPT_PATH = "/root/localmind-colab/upload_probe.py"
+    const val UPLOAD_APPEND_SCRIPT_PATH = "/root/localmind-colab/upload_append.py"
+    const val UPLOAD_FINALIZE_SCRIPT_PATH = "/root/localmind-colab/upload_finalize.py"
+
+    const val REMOTE_MODELS_DIR = "/content/localmind_models"
+    const val LOCAL_UPLOAD_CHUNK_PATH = "/workspace/upload_chunk.bin"
+    const val REMOTE_TEMP_CHUNK_PATH = "/content/localmind_models/.lm_chunk.bin"
+    const val UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024
 
     const val IMAGE_MARKER = "LOCALMIND_IMAGE="
     const val AUTH_URL_MARKER = "LOCALMIND_COLAB_AUTH_URL="
@@ -65,6 +79,10 @@ object ColabBridge {
     const val DISK_FREE_MARKER = "LOCALMIND_DISK_FREE="
     const val CACHED_MODEL_MARKER = "LOCALMIND_CACHED_MODEL="
     const val CACHE_CLEARED_MARKER = "LOCALMIND_CACHE_CLEARED="
+    const val UPLOAD_STATE_MARKER = "LOCALMIND_UPLOAD_STATE="
+    const val UPLOAD_OFFSET_MARKER = "LOCALMIND_UPLOAD_OFFSET="
+    const val CHUNK_OK_MARKER = "LOCALMIND_CHUNK_OK="
+    const val UPLOAD_DONE_MARKER = "LOCALMIND_UPLOAD_DONE="
     const val OAUTH_STATE_PATH = "/tmp/lm_colab_oauth_state.json"
 
     private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
@@ -73,6 +91,8 @@ object ColabBridge {
     val SIZE_OPTIONS = listOf("512x512", "768x768", "1024x1024")
     val STEP_OPTIONS = listOf(0, 4, 12, 20, 25, 30)
     val TIMEOUT_OPTIONS_SECONDS = listOf(120, 240, 360, 600)
+    val FAMILY_HINTS = listOf("AUTO", "SD15", "SDXL", "FLUX_GGUF")
+    val SUPPORTED_LOCAL_EXTENSIONS = listOf(".safetensors", ".ckpt", ".gguf")
 
     val MODEL_CATALOG: List<ColabImageModel> = listOf(
         ColabImageModel(
@@ -281,6 +301,68 @@ object ColabBridge {
         )
     }
 
+    /** True if [fileName] has a supported local checkpoint extension. */
+    fun isSupportedLocalModelFile(fileName: String): Boolean {
+        val lower = fileName.trim().lowercase()
+        return SUPPORTED_LOCAL_EXTENSIONS.any { lower.endsWith(it) }
+    }
+
+    /** Produces a safe basename preserving the extension and rejecting traversal. */
+    fun sanitizeModelFileName(displayName: String): String {
+        val raw = displayName.substringAfterLast('/').substringAfterLast('\\').trim()
+        val lower = raw.lowercase()
+        val ext = SUPPORTED_LOCAL_EXTENSIONS.firstOrNull { lower.endsWith(it) } ?: ".safetensors"
+        val stemRaw = if (SUPPORTED_LOCAL_EXTENSIONS.any { lower.endsWith(it) }) {
+            raw.dropLast(ext.length)
+        } else {
+            raw
+        }
+        val safeStem = stemRaw
+            .replace("..", "_")
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('.', '-', '_')
+            .ifBlank { "model" }
+            .take((96 - ext.length).coerceAtLeast(8))
+        return safeStem + ext
+    }
+
+    fun remoteModelPathFor(displayName: String): String =
+        "$REMOTE_MODELS_DIR/${sanitizeModelFileName(displayName)}"
+
+    fun defaultFamilyHintFor(fileName: String, sizeBytes: Long): String {
+        val lower = fileName.lowercase()
+        return when {
+            lower.endsWith(".gguf") -> "FLUX_GGUF"
+            "xl" in lower || "pony" in lower || "illustrious" in lower || sizeBytes > 4_500_000_000L -> "SDXL"
+            else -> "AUTO"
+        }
+    }
+
+    fun parseUploadProbe(stdout: String): UploadProbeResult? {
+        var state: String? = null
+        var offset = 0L
+        stdout.lineSequence().map { it.trim() }.forEach { line ->
+            when {
+                line.startsWith(UPLOAD_STATE_MARKER) -> {
+                    state = line.removePrefix(UPLOAD_STATE_MARKER).trim().uppercase()
+                }
+                line.startsWith(UPLOAD_OFFSET_MARKER) -> {
+                    offset = line.removePrefix(UPLOAD_OFFSET_MARKER).trim().toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+                }
+            }
+        }
+        return state?.takeIf { it in setOf("COMPLETE", "RESUME", "START") }?.let {
+            UploadProbeResult(state = it, offsetBytes = offset)
+        }
+    }
+
+    fun isChunkAppended(stdout: String): Boolean =
+        stdout.lineSequence().any { it.trim().startsWith(CHUNK_OK_MARKER) }
+
+    fun isUploadFinalized(stdout: String): Boolean =
+        stdout.lineSequence().any { it.trim().startsWith(UPLOAD_DONE_MARKER) }
+
     /**
      * Idempotently writes all LocalMind Colab helper scripts into
      * `<alpineDir>/root/localmind-colab/` and ensures `<workspaceDir>/images` exists.
@@ -293,6 +375,9 @@ object ColabBridge {
             writeScriptIfChanged(File(scriptDir, "prepare_model.py"), PREPARE_MODEL_PYTHON)
             writeScriptIfChanged(File(scriptDir, "inspect_models.py"), INSPECT_COLAB_MODELS_PYTHON)
             writeScriptIfChanged(File(scriptDir, "clear_cache.py"), CLEAR_COLAB_CACHE_PYTHON)
+            writeScriptIfChanged(File(scriptDir, "upload_probe.py"), UPLOAD_PROBE_PYTHON)
+            writeScriptIfChanged(File(scriptDir, "upload_append.py"), UPLOAD_APPEND_PYTHON)
+            writeScriptIfChanged(File(scriptDir, "upload_finalize.py"), UPLOAD_FINALIZE_PYTHON)
         }
         if (workspaceDir != null) {
             File(workspaceDir, "images").mkdirs()
@@ -393,12 +478,70 @@ object ColabBridge {
         return "mkdir -p $SCRIPT_DIR $OUTPUT_DIR && echo '$b64' | base64 -d | gunzip > $SCRIPT_PATH && echo 'LOCALMIND_SETUP=OK'"
     }
 
+    /** Probes remote Colab VM disk for resumable chunked upload state. */
+    fun buildUploadProbeCommand(
+        sessionName: String,
+        gpu: String,
+        remotePath: String,
+        expectedSizeBytes: Long,
+        chunkSizeBytes: Int = UPLOAD_CHUNK_BYTES,
+    ): String {
+        val session = sanitizeSessionName(sessionName)
+        val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
+        val gpuFlag = if (safeGpu == "CPU") "" else " --gpu $safeGpu"
+        val qSession = shellQuote(session)
+        val qRemote = shellQuote(remotePath.trim())
+        return buildString {
+            append("(colab status -s $qSession >/dev/null 2>&1 || colab new -s $qSession$gpuFlag) && ")
+            append("colab exec --timeout 60 -s $qSession -f $UPLOAD_PROBE_SCRIPT_PATH ")
+            append("--env LM_REMOTE_PATH=$qRemote ")
+            append("--env LM_TOTAL_SIZE=$expectedSizeBytes ")
+            append("--env LM_CHUNK_SIZE=$chunkSizeBytes 2>&1")
+        }
+    }
+
+    /** Uploads `/workspace/upload_chunk.bin` and verifies+appends it to [remotePartPath]. */
+    fun buildUploadChunkCommand(
+        sessionName: String,
+        remotePartPath: String,
+        chunkSha256Hex: String,
+        expectedOffsetBytes: Long,
+    ): String {
+        val qSession = shellQuote(sanitizeSessionName(sessionName))
+        val qPart = shellQuote(remotePartPath.trim())
+        val qSha = shellQuote(chunkSha256Hex.trim().lowercase())
+        return buildString {
+            append("colab upload -s $qSession $LOCAL_UPLOAD_CHUNK_PATH $REMOTE_TEMP_CHUNK_PATH 2>&1 && ")
+            append("colab exec --timeout 120 -s $qSession -f $UPLOAD_APPEND_SCRIPT_PATH ")
+            append("--env LM_PART=$qPart ")
+            append("--env LM_CHUNK=$REMOTE_TEMP_CHUNK_PATH ")
+            append("--env LM_SHA256=$qSha ")
+            append("--env LM_OFFSET=$expectedOffsetBytes 2>&1")
+        }
+    }
+
+    /** Verifies final file size and atomically renames `<remotePath>.part` into [remotePath]. */
+    fun buildUploadFinalizeCommand(
+        sessionName: String,
+        remotePath: String,
+        expectedSizeBytes: Long,
+    ): String {
+        val qSession = shellQuote(sanitizeSessionName(sessionName))
+        val qRemote = shellQuote(remotePath.trim())
+        return buildString {
+            append("colab exec --timeout 60 -s $qSession -f $UPLOAD_FINALIZE_SCRIPT_PATH ")
+            append("--env LM_REMOTE_PATH=$qRemote ")
+            append("--env LM_TOTAL_SIZE=$expectedSizeBytes 2>&1")
+        }
+    }
+
     /** Downloads & warms up [modelId] inside the active Colab session kernel. */
     fun buildInstallModelCommand(
         sessionName: String,
         gpu: String,
         modelId: String,
         hfToken: String? = null,
+        familyHint: String? = null,
     ): String {
         val session = sanitizeSessionName(sessionName)
         val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
@@ -407,11 +550,15 @@ object ColabBridge {
         val qSession = shellQuote(session)
         val qModel = shellQuote(safeModel)
         val cleanToken = hfToken?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanFamily = familyHint?.trim()?.uppercase()?.takeIf { it in FAMILY_HINTS && it != "AUTO" }
 
         return buildString {
             append("(colab status -s $qSession >/dev/null 2>&1 || colab new -s $qSession$gpuFlag) && ")
             append("colab exec --timeout 900 -s $qSession -f $PREPARE_SCRIPT_PATH ")
             append("--env LM_MODEL=$qModel")
+            if (cleanFamily != null) {
+                append(" --env LM_FAMILY=${shellQuote(cleanFamily)}")
+            }
             if (cleanToken != null) {
                 append(" --env HF_TOKEN=${shellQuote(cleanToken)}")
             }
@@ -457,6 +604,7 @@ object ColabBridge {
         hfToken: String? = null,
         guidance: Double? = null,
         seed: Long? = null,
+        familyHint: String? = null,
     ): String {
         val session = sanitizeSessionName(sessionName)
         val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
@@ -472,6 +620,7 @@ object ColabBridge {
         val qNeg = shellQuote(negativePrompt.orEmpty().trim())
         val qOut = shellQuote(localOut)
         val cleanToken = hfToken?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanFamily = familyHint?.trim()?.uppercase()?.takeIf { it in FAMILY_HINTS && it != "AUTO" }
 
         return buildString {
             append("test -f $SCRIPT_PATH || { echo 'Missing $SCRIPT_PATH — tap Setup script in Tools first.' >&2; exit 2; }; ")
@@ -484,6 +633,9 @@ object ColabBridge {
             append("--env LM_WIDTH=$w ")
             append("--env LM_HEIGHT=$h ")
             append("--env LM_STEPS=$safeSteps")
+            if (cleanFamily != null) {
+                append(" --env LM_FAMILY=${shellQuote(cleanFamily)}")
+            }
             if (guidance != null) {
                 append(" --env LM_GUIDANCE=$guidance")
             }
@@ -508,6 +660,7 @@ object ColabBridge {
 import os, sys, subprocess
 
 model_id = os.environ.get("LM_MODEL", "stabilityai/sdxl-turbo").strip()
+family = os.environ.get("LM_FAMILY", "AUTO").strip().upper()
 prompt = os.environ.get("LM_PROMPT", "").strip()
 neg = os.environ.get("LM_NEG", "").strip() or None
 width = int(os.environ.get("LM_WIDTH", "512"))
@@ -521,7 +674,8 @@ if not prompt:
     sys.exit("LM_PROMPT is empty")
 
 lower = model_id.lower()
-need_extra = ("flux" in lower or "sd3" in lower)
+is_gguf = lower.endswith(".gguf") or family == "FLUX_GGUF"
+need_extra = is_gguf or ("flux" in lower or "sd3" in lower)
 
 def _ensure_pkgs():
     missing = []
@@ -542,6 +696,11 @@ def _ensure_pkgs():
                 __import__(mod)
             except ImportError:
                 missing.append(pkg)
+    if is_gguf:
+        try:
+            __import__("gguf")
+        except ImportError:
+            missing.append("gguf")
     if missing:
         print(f"[localmind] Installing {', '.join(missing)}...", flush=True)
         subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
@@ -563,20 +722,54 @@ if device == "cuda":
     props = torch.cuda.get_device_properties(0)
     vram_gb = props.total_memory / (1024 ** 3)
 
+def _prefer_xl(target, tl):
+    if family == "SDXL":
+        return True
+    if family == "SD15":
+        return False
+    if any(k in tl for k in ("xl", "pony", "illustrious")):
+        return True
+    if os.path.isfile(target):
+        try:
+            return os.path.getsize(target) > 4_500_000_000
+        except OSError:
+            pass
+    return False
+
 def _load_pipeline(target):
     tl = target.lower()
-    is_single = tl.endswith(".safetensors") or tl.endswith(".ckpt") or tl.startswith("http://") or tl.startswith("https://")
     token_kw = {"token": hf_token} if hf_token else {}
+    if is_gguf:
+        from diffusers import FluxPipeline, FluxTransformer2DModel, GGUFQuantizationConfig
+        print("[localmind] Loading FLUX GGUF transformer...", flush=True)
+        transformer = FluxTransformer2DModel.from_single_file(
+            target,
+            quantization_config=GGUFQuantizationConfig(compute_dtype=dtype),
+            torch_dtype=dtype,
+        )
+        return FluxPipeline.from_pretrained(
+            "black-forest-labs/FLUX.1-schnell",
+            transformer=transformer,
+            torch_dtype=dtype,
+            **token_kw,
+        )
+    is_single = (
+        tl.endswith(".safetensors")
+        or tl.endswith(".ckpt")
+        or tl.startswith("http://")
+        or tl.startswith("https://")
+        or os.path.isfile(target)
+    )
     if is_single:
         from diffusers import StableDiffusionPipeline, StableDiffusionXLPipeline
-        primary = StableDiffusionXLPipeline if "xl" in tl else StableDiffusionPipeline
+        primary = StableDiffusionXLPipeline if _prefer_xl(target, tl) else StableDiffusionPipeline
         fallback = StableDiffusionPipeline if primary is StableDiffusionXLPipeline else StableDiffusionXLPipeline
         try:
             return primary.from_single_file(target, torch_dtype=dtype, **token_kw)
         except Exception as first_err:
             print(f"[localmind] Single-file primary loader failed ({first_err}), retrying fallback...", flush=True)
             return fallback.from_single_file(target, torch_dtype=dtype, **token_kw)
-    if device == "cuda" and dtype == torch.float16 and "xl" in tl:
+    if device == "cuda" and dtype == torch.float16 and _prefer_xl(target, tl):
         try:
             return AutoPipelineForText2Image.from_pretrained(target, torch_dtype=dtype, variant="fp16", **token_kw)
         except Exception as err:
@@ -586,9 +779,10 @@ def _load_pipeline(target):
             raise
     return AutoPipelineForText2Image.from_pretrained(target, torch_dtype=dtype, **token_kw)
 
+cache_key = f"{model_id}|{family}"
 cache = globals().setdefault("_LM_PIPE_CACHE", {})
-if cache.get("model_id") != model_id:
-    print(f"[localmind] Loading {model_id} on {device} ({dtype}, VRAM {vram_gb:.1f} GB)...", flush=True)
+if cache.get("cache_key") != cache_key:
+    print(f"[localmind] Loading {model_id} [{family}] on {device} ({dtype}, VRAM {vram_gb:.1f} GB)...", flush=True)
     pipe = _load_pipeline(model_id)
     if device == "cuda" and need_extra and vram_gb < 22.0 and hasattr(pipe, "enable_model_cpu_offload"):
         print("[localmind] Enabling model CPU offload for T4/low-VRAM GPU...", flush=True)
@@ -603,6 +797,7 @@ if cache.get("model_id") != model_id:
             if hasattr(pipe, "enable_vae_slicing"):
                 pipe.enable_vae_slicing()
     cache["model_id"] = model_id
+    cache["cache_key"] = cache_key
     cache["pipe"] = pipe
 else:
     pipe = cache["pipe"]
@@ -610,7 +805,7 @@ else:
 
 if guidance_env:
     guidance = float(guidance_env)
-elif "turbo" in lower or "schnell" in lower:
+elif is_gguf or "flux" in lower or "turbo" in lower or "schnell" in lower:
     guidance = 0.0
 elif "animagine" in lower:
     guidance = 7.0
@@ -640,12 +835,14 @@ print("[localmind] Saved /content/lm_out.png", flush=True)
 import os, sys, subprocess
 
 model_id = os.environ.get("LM_MODEL", "stabilityai/sdxl-turbo").strip()
+family = os.environ.get("LM_FAMILY", "AUTO").strip().upper()
 hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 if not model_id:
     sys.exit("LM_MODEL is empty")
 
 lower = model_id.lower()
-need_extra = ("flux" in lower or "sd3" in lower)
+is_gguf = lower.endswith(".gguf") or family == "FLUX_GGUF"
+need_extra = is_gguf or ("flux" in lower or "sd3" in lower)
 
 missing = []
 for mod, pkg in [
@@ -665,6 +862,11 @@ if need_extra:
             __import__(mod)
         except ImportError:
             missing.append(pkg)
+if is_gguf:
+    try:
+        __import__("gguf")
+    except ImportError:
+        missing.append("gguf")
 if missing:
     print(f"[localmind] Installing {', '.join(missing)}...", flush=True)
     subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
@@ -687,20 +889,53 @@ if device == "cuda":
     vram_gb = props.total_memory / (1024 ** 3)
     gpu_info = f"{props.name} ({vram_gb:.1f} GB)"
 
-token_kw = {"token": hf_token} if hf_token else {}
-is_single = lower.endswith(".safetensors") or lower.endswith(".ckpt") or lower.startswith("http://") or lower.startswith("https://")
+def _prefer_xl(target, tl):
+    if family == "SDXL":
+        return True
+    if family == "SD15":
+        return False
+    if any(k in tl for k in ("xl", "pony", "illustrious")):
+        return True
+    if os.path.isfile(target):
+        try:
+            return os.path.getsize(target) > 4_500_000_000
+        except OSError:
+            pass
+    return False
 
-print(f"[localmind] Downloading & warming up {model_id} on {gpu_info}...", flush=True)
-if is_single:
+token_kw = {"token": hf_token} if hf_token else {}
+is_single = (
+    lower.endswith(".safetensors")
+    or lower.endswith(".ckpt")
+    or lower.startswith("http://")
+    or lower.startswith("https://")
+    or os.path.isfile(model_id)
+)
+
+print(f"[localmind] Loading & warming up {model_id} [{family}] on {gpu_info}...", flush=True)
+if is_gguf:
+    from diffusers import FluxPipeline, FluxTransformer2DModel, GGUFQuantizationConfig
+    transformer = FluxTransformer2DModel.from_single_file(
+        model_id,
+        quantization_config=GGUFQuantizationConfig(compute_dtype=dtype),
+        torch_dtype=dtype,
+    )
+    pipe = FluxPipeline.from_pretrained(
+        "black-forest-labs/FLUX.1-schnell",
+        transformer=transformer,
+        torch_dtype=dtype,
+        **token_kw,
+    )
+elif is_single:
     from diffusers import StableDiffusionPipeline, StableDiffusionXLPipeline
-    primary = StableDiffusionXLPipeline if "xl" in lower else StableDiffusionPipeline
+    primary = StableDiffusionXLPipeline if _prefer_xl(model_id, lower) else StableDiffusionPipeline
     fallback = StableDiffusionPipeline if primary is StableDiffusionXLPipeline else StableDiffusionXLPipeline
     try:
         pipe = primary.from_single_file(model_id, torch_dtype=dtype, **token_kw)
     except Exception as first_err:
         print(f"[localmind] Single-file primary loader failed ({first_err}), retrying fallback...", flush=True)
         pipe = fallback.from_single_file(model_id, torch_dtype=dtype, **token_kw)
-elif device == "cuda" and dtype == torch.float16 and "xl" in lower:
+elif device == "cuda" and dtype == torch.float16 and _prefer_xl(model_id, lower):
     try:
         pipe = AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype, variant="fp16", **token_kw)
     except Exception as err:
@@ -726,6 +961,7 @@ else:
 
 cache = globals().setdefault("_LM_PIPE_CACHE", {})
 cache["model_id"] = model_id
+cache["cache_key"] = f"{model_id}|{family}"
 cache["pipe"] = pipe
 
 print("${GPU_INFO_MARKER}" + gpu_info, flush=True)
@@ -781,6 +1017,22 @@ if os.path.isdir(hub_dir):
                     pass
         repo_id = entry[len("models--"):].replace("--", "/")
         print("${CACHED_MODEL_MARKER}" + f"{repo_id}|{total_bytes}", flush=True)
+
+local_models_dir = "$REMOTE_MODELS_DIR"
+if os.path.isdir(local_models_dir):
+    for entry in sorted(os.listdir(local_models_dir)):
+        if entry.startswith(".") or entry.endswith(".part") or entry.endswith(".meta"):
+            continue
+        el = entry.lower()
+        if not (el.endswith(".safetensors") or el.endswith(".ckpt") or el.endswith(".gguf")):
+            continue
+        full = os.path.join(local_models_dir, entry)
+        if os.path.isfile(full):
+            try:
+                sz = os.path.getsize(full)
+                print("${CACHED_MODEL_MARKER}" + f"{full}|{sz}", flush=True)
+            except OSError:
+                pass
 """.trimIndent() + "\n"
 
     internal val CLEAR_COLAB_CACHE_PYTHON = """
@@ -801,6 +1053,7 @@ except Exception:
 
 hf_home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
 hub_dir = os.path.join(hf_home, "hub")
+local_models_dir = "$REMOTE_MODELS_DIR"
 freed = 0
 
 def _dir_size(path):
@@ -815,19 +1068,165 @@ def _dir_size(path):
                 pass
     return total
 
-if os.path.isdir(hub_dir):
-    expected = ("models--" + target_model.replace("/", "--")) if target_model else None
-    for entry in list(os.listdir(hub_dir)):
-        if not entry.startswith("models--"):
-            continue
-        if expected and entry != expected:
-            continue
-        full = os.path.join(hub_dir, entry)
-        if os.path.isdir(full):
-            freed += _dir_size(full)
-            shutil.rmtree(full, ignore_errors=True)
+if target_model.startswith(local_models_dir + "/"):
+    real_root = os.path.realpath(local_models_dir)
+    real_target = os.path.realpath(target_model)
+    if real_target.startswith(real_root + "/") and os.path.isfile(real_target):
+        try:
+            freed += os.path.getsize(real_target)
+            os.remove(real_target)
+        except OSError:
+            pass
+else:
+    if os.path.isdir(hub_dir):
+        expected = ("models--" + target_model.replace("/", "--")) if target_model else None
+        for entry in list(os.listdir(hub_dir)):
+            if not entry.startswith("models--"):
+                continue
+            if expected and entry != expected:
+                continue
+            full = os.path.join(hub_dir, entry)
+            if os.path.isdir(full):
+                freed += _dir_size(full)
+                shutil.rmtree(full, ignore_errors=True)
+    if not target_model and os.path.isdir(local_models_dir):
+        for entry in list(os.listdir(local_models_dir)):
+            full = os.path.join(local_models_dir, entry)
+            if os.path.isfile(full):
+                try:
+                    freed += os.path.getsize(full)
+                    os.remove(full)
+                except OSError:
+                    pass
 
 print("${CACHE_CLEARED_MARKER}" + str(freed), flush=True)
+""".trimIndent() + "\n"
+
+    internal val UPLOAD_PROBE_PYTHON = """
+import json, os, sys
+
+remote_path = os.environ.get("LM_REMOTE_PATH", "").strip()
+total_size = int(os.environ.get("LM_TOTAL_SIZE", "0"))
+chunk_size = int(os.environ.get("LM_CHUNK_SIZE", "16777216"))
+if not remote_path or total_size <= 0:
+    sys.exit("Invalid LM_REMOTE_PATH or LM_TOTAL_SIZE")
+
+parent = os.path.dirname(remote_path) or "$REMOTE_MODELS_DIR"
+os.makedirs(parent, exist_ok=True)
+part_path = remote_path + ".part"
+meta_path = remote_path + ".meta"
+
+if os.path.isfile(remote_path) and os.path.getsize(remote_path) == total_size:
+    print("${UPLOAD_STATE_MARKER}COMPLETE", flush=True)
+    print("${UPLOAD_OFFSET_MARKER}" + str(total_size), flush=True)
+    sys.exit(0)
+
+if os.path.isfile(part_path) and os.path.isfile(meta_path):
+    try:
+        with open(meta_path, "r", encoding="utf-8") as handle:
+            meta = json.load(handle)
+        part_size = os.path.getsize(part_path)
+        if (
+            meta.get("total_size") == total_size
+            and meta.get("chunk_size") == chunk_size
+            and 0 < part_size < total_size
+            and part_size % chunk_size == 0
+        ):
+            print("${UPLOAD_STATE_MARKER}RESUME", flush=True)
+            print("${UPLOAD_OFFSET_MARKER}" + str(part_size), flush=True)
+            sys.exit(0)
+    except Exception:
+        pass
+
+for stale in (part_path, meta_path):
+    if os.path.exists(stale):
+        try:
+            os.remove(stale)
+        except OSError:
+            pass
+
+with open(meta_path, "w", encoding="utf-8") as handle:
+    json.dump({"total_size": total_size, "chunk_size": chunk_size}, handle)
+with open(part_path, "wb"):
+    pass
+
+print("${UPLOAD_STATE_MARKER}START", flush=True)
+print("${UPLOAD_OFFSET_MARKER}0", flush=True)
+""".trimIndent() + "\n"
+
+    internal val UPLOAD_APPEND_PYTHON = """
+import hashlib, os, sys
+
+part_path = os.environ.get("LM_PART", "").strip()
+chunk_path = os.environ.get("LM_CHUNK", "").strip()
+expected_sha = os.environ.get("LM_SHA256", "").strip().lower()
+expected_offset = int(os.environ.get("LM_OFFSET", "0"))
+
+if not part_path or not chunk_path or not expected_sha:
+    sys.exit("Missing chunk append parameters")
+if not os.path.isfile(chunk_path):
+    sys.exit(f"Missing uploaded chunk file: {chunk_path}")
+
+try:
+    current_size = os.path.getsize(part_path) if os.path.isfile(part_path) else 0
+    if current_size != expected_offset:
+        sys.exit(f"Offset mismatch: remote has {current_size}, expected {expected_offset}")
+
+    digest = hashlib.sha256()
+    with open(chunk_path, "rb") as src:
+        while True:
+            buf = src.read(1024 * 1024)
+            if not buf:
+                break
+            digest.update(buf)
+    actual_sha = digest.hexdigest().lower()
+    if actual_sha != expected_sha:
+        sys.exit(f"Chunk SHA-256 mismatch: expected {expected_sha}, got {actual_sha}")
+
+    with open(chunk_path, "rb") as src, open(part_path, "ab") as dst:
+        while True:
+            buf = src.read(1024 * 1024)
+            if not buf:
+                break
+            dst.write(buf)
+
+    new_size = os.path.getsize(part_path)
+    print("${CHUNK_OK_MARKER}" + str(new_size), flush=True)
+finally:
+    if os.path.exists(chunk_path):
+        try:
+            os.remove(chunk_path)
+        except OSError:
+            pass
+""".trimIndent() + "\n"
+
+    internal val UPLOAD_FINALIZE_PYTHON = """
+import os, sys
+
+remote_path = os.environ.get("LM_REMOTE_PATH", "").strip()
+total_size = int(os.environ.get("LM_TOTAL_SIZE", "0"))
+if not remote_path or total_size <= 0:
+    sys.exit("Invalid finalize parameters")
+
+part_path = remote_path + ".part"
+meta_path = remote_path + ".meta"
+temp_chunk = "$REMOTE_TEMP_CHUNK_PATH"
+
+if not os.path.isfile(part_path):
+    sys.exit(f"Missing partial upload: {part_path}")
+actual_size = os.path.getsize(part_path)
+if actual_size != total_size:
+    sys.exit(f"Size mismatch on finalize: expected {total_size}, got {actual_size}")
+
+os.replace(part_path, remote_path)
+for leftover in (meta_path, temp_chunk):
+    if os.path.exists(leftover):
+        try:
+            os.remove(leftover)
+        except OSError:
+            pass
+
+print("${UPLOAD_DONE_MARKER}" + remote_path, flush=True)
 """.trimIndent() + "\n"
 
     internal val START_LOGIN_PYTHON = """

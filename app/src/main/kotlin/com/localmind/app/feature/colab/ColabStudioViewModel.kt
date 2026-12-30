@@ -1,29 +1,45 @@
 package com.localmind.app.feature.colab
 
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.localmind.app.core.domain.model.AppSettings
+import com.localmind.app.core.domain.model.ColabLocalModel
 import com.localmind.app.core.domain.repository.SettingsRepository
 import com.localmind.app.core.runtime.MicroRuntimeManager
 import com.localmind.app.core.runtime.MicroRuntimeStatus
 import com.localmind.app.core.runtime.RuntimeExecResult
 import com.localmind.app.core.tool.ColabBridge
+import com.localmind.app.core.tool.ColabCachedModel
 import com.localmind.app.core.tool.ColabRemoteInventory
+import com.localmind.app.core.util.formatFileSize
 import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Dedicated controller for installing, warming up, inspecting, configuring, and
- * testing Text-to-Image models running on a remote Google Colab GPU.
+ * Dedicated controller for installing, uploading (resumable 16 MiB SHA-256 chunks),
+ * warming up, inspecting, configuring, and testing Text-to-Image models running on
+ * a remote Google Colab GPU.
  */
 class ColabStudioViewModel(
     private val settingsRepository: SettingsRepository,
     private val microRuntimeManager: MicroRuntimeManager,
+    private val contentResolver: ContentResolver,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -38,6 +54,9 @@ class ColabStudioViewModel(
     private val _busyActionLabel = MutableStateFlow<String?>(null)
     val busyActionLabel: StateFlow<String?> = _busyActionLabel.asStateFlow()
 
+    private val _uploadProgress = MutableStateFlow<Float?>(null)
+    val uploadProgress: StateFlow<Float?> = _uploadProgress.asStateFlow()
+
     private val _output = MutableStateFlow<String?>(null)
     val output: StateFlow<String?> = _output.asStateFlow()
 
@@ -49,6 +68,8 @@ class ColabStudioViewModel(
 
     private val _latestGeneratedPath = MutableStateFlow<String?>(null)
     val latestGeneratedPath: StateFlow<String?> = _latestGeneratedPath.asStateFlow()
+
+    private val uploadCancelRequested = AtomicBoolean(false)
 
     init {
         refreshGallery()
@@ -107,9 +128,317 @@ class ColabStudioViewModel(
                 current.copy(
                     modelId = trimmed,
                     defaultSize = catalog?.defaultSize ?: current.defaultSize,
+                    modelFamilyHint = "AUTO",
                 ),
             )
             _output.value = "Selected active model: $trimmed"
+        }
+    }
+
+    fun importLocalModel(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val meta = withContext(Dispatchers.IO) { readUriMetadata(uri) }
+            if (meta == null) {
+                _output.value = "Could not inspect the selected file. Make sure read permission is available."
+                return@launch
+            }
+            val (displayName, sizeBytes) = meta
+            if (!ColabBridge.isSupportedLocalModelFile(displayName)) {
+                _output.value = "Unsupported file format ($displayName). Choose a .safetensors, .ckpt, or .gguf file."
+                return@launch
+            }
+            if (sizeBytes <= 0L) {
+                _output.value = "Selected file appears empty or its size could not be read ($displayName)."
+                return@launch
+            }
+
+            val remotePath = ColabBridge.remoteModelPathFor(displayName)
+            val familyHint = ColabBridge.defaultFamilyHintFor(displayName, sizeBytes)
+            val entry = ColabLocalModel(
+                id = UUID.randomUUID().toString(),
+                displayName = displayName,
+                uriString = uri.toString(),
+                sizeBytes = sizeBytes,
+                remotePath = remotePath,
+                familyHint = familyHint,
+            )
+
+            val current = settingsRepository.current().colab
+            val filtered = current.localModels.filterNot {
+                it.uriString == entry.uriString || it.remotePath == entry.remotePath
+            }
+            settingsRepository.setColabSettings(current.copy(localModels = listOf(entry) + filtered))
+            _output.value = "Imported $displayName (${formatFileSize(sizeBytes)}) → ready to upload to $remotePath"
+        }
+    }
+
+    fun updateLocalModelFamily(modelId: String, familyHint: String) {
+        if (familyHint !in ColabBridge.FAMILY_HINTS) return
+        viewModelScope.launch {
+            val current = settingsRepository.current().colab
+            var updatedRemotePath: String? = null
+            val updatedList = current.localModels.map { item ->
+                if (item.id == modelId) {
+                    updatedRemotePath = item.remotePath
+                    item.copy(familyHint = familyHint)
+                } else {
+                    item
+                }
+            }
+            val activeHint = if (updatedRemotePath != null && current.modelId == updatedRemotePath) {
+                familyHint
+            } else {
+                current.modelFamilyHint
+            }
+            settingsRepository.setColabSettings(
+                current.copy(localModels = updatedList, modelFamilyHint = activeHint),
+            )
+        }
+    }
+
+    fun removeLocalModel(modelId: String) {
+        viewModelScope.launch {
+            val current = settingsRepository.current().colab
+            val target = current.localModels.firstOrNull { it.id == modelId }
+            val updatedList = current.localModels.filterNot { it.id == modelId }
+            settingsRepository.setColabSettings(current.copy(localModels = updatedList))
+            if (target != null) {
+                _output.value = "Removed ${target.displayName} from list (original file on phone was kept)."
+            }
+        }
+    }
+
+    fun selectLocalModel(localModel: ColabLocalModel) {
+        viewModelScope.launch {
+            val current = settingsRepository.current().colab
+            settingsRepository.setColabSettings(
+                current.copy(
+                    modelId = localModel.remotePath,
+                    modelFamilyHint = localModel.familyHint,
+                    defaultSize = if (localModel.familyHint == "SDXL" || localModel.familyHint == "FLUX_GGUF") {
+                        "1024x1024"
+                    } else {
+                        current.defaultSize
+                    },
+                ),
+            )
+            _output.value = "Active Colab model set to ${localModel.remotePath} [${localModel.familyHint}]."
+        }
+    }
+
+    fun uploadAndWarmUpLocalModel(localModel: ColabLocalModel) {
+        if (_busy.value) return
+        viewModelScope.launch {
+            if (_busy.value) return@launch
+            uploadCancelRequested.set(false)
+            _busy.value = true
+            _uploadProgress.value = 0f
+            val chunkFile = File(microRuntimeManager.workspaceDir, "upload_chunk.bin")
+            try {
+                val current = settingsRepository.current().colab
+                val hfToken = settingsRepository.getColabHfToken().takeIf { it.isNotBlank() }
+
+                // Step 1: Probe remote Colab VM (start session if needed, check resume offset).
+                _busyActionLabel.value = "Probing Colab VM for ${localModel.displayName}…"
+                _output.value = "Checking remote Colab disk for ${localModel.remotePath}…"
+                val probeResult = microRuntimeManager.run(
+                    command = ColabBridge.buildUploadProbeCommand(
+                        sessionName = current.sessionName,
+                        gpu = current.gpu,
+                        remotePath = localModel.remotePath,
+                        expectedSizeBytes = localModel.sizeBytes,
+                    ),
+                    timeoutMs = 90_000L,
+                    label = "Probe Colab upload",
+                    activityTitle = "Colab Image Studio",
+                    activityBadge = "probing",
+                )
+                if (uploadCancelRequested.get()) {
+                    _output.value = "Upload stopped."
+                    return@launch
+                }
+                if (probeResult !is RuntimeExecResult.Completed || !probeResult.isSuccess) {
+                    _output.value = formatResult(probeResult)
+                    return@launch
+                }
+                val probe = ColabBridge.parseUploadProbe(probeResult.stdout)
+                if (probe == null) {
+                    _output.value = "Could not parse upload probe response.\n${formatResult(probeResult)}"
+                    return@launch
+                }
+
+                // Step 2: Stream 16 MiB SHA-256 verified chunks if not already complete on Colab.
+                if (probe.state != "COMPLETE") {
+                    val totalSize = localModel.sizeBytes
+                    val chunkSize = ColabBridge.UPLOAD_CHUNK_BYTES
+                    val totalChunks = ((totalSize + chunkSize - 1L) / chunkSize).toInt().coerceAtLeast(1)
+                    var offset = probe.offsetBytes.coerceIn(0L, totalSize)
+                    val remotePartPath = "${localModel.remotePath}.part"
+
+                    if (probe.state == "RESUME" && offset > 0L) {
+                        _output.value = "Resuming upload at ${formatFileSize(offset)} / ${formatFileSize(totalSize)}…"
+                    }
+
+                    val uri = Uri.parse(localModel.uriString)
+                    val inputOpened = withContext(Dispatchers.IO) {
+                        runCatching { contentResolver.openInputStream(uri) }.getOrNull()
+                    }
+                    if (inputOpened == null) {
+                        _output.value = "Cannot open ${localModel.displayName}. Please re-import the file."
+                        return@launch
+                    }
+
+                    inputOpened.use { input ->
+                        if (offset > 0L) {
+                            val skipped = withContext(Dispatchers.IO) { skipFully(input, offset) }
+                            if (!skipped) {
+                                _output.value = "Could not seek to resume offset ${formatFileSize(offset)}."
+                                return@launch
+                            }
+                        }
+
+                        var chunkIndex = (offset / chunkSize).toInt()
+                        while (offset < totalSize) {
+                            if (uploadCancelRequested.get()) {
+                                _output.value = "Upload paused at ${formatFileSize(offset)} / ${formatFileSize(totalSize)} (resumable)."
+                                return@launch
+                            }
+                            chunkIndex++
+                            val expectedLen = minOf(chunkSize.toLong(), totalSize - offset).toInt()
+                            val chunkMeta = withContext(Dispatchers.IO) {
+                                writeNextChunk(input, chunkFile, expectedLen)
+                            }
+                            if (chunkMeta == null || chunkMeta.first <= 0) {
+                                _output.value = "Unexpected end of file while reading chunk $chunkIndex."
+                                return@launch
+                            }
+                            val (bytesRead, sha256Hex) = chunkMeta
+                            val pct = ((offset.toDouble() / totalSize.toDouble()) * 100.0).toInt().coerceIn(0, 99)
+                            _uploadProgress.value = (offset.toFloat() / totalSize.toFloat()).coerceIn(0f, 0.99f)
+                            _busyActionLabel.value =
+                                "Uploading chunk $chunkIndex/$totalChunks ($pct%) · ${formatFileSize(offset)} / ${formatFileSize(totalSize)}"
+
+                            val chunkCmd = ColabBridge.buildUploadChunkCommand(
+                                sessionName = current.sessionName,
+                                remotePartPath = remotePartPath,
+                                chunkSha256Hex = sha256Hex,
+                                expectedOffsetBytes = offset,
+                            )
+
+                            var chunkOk = false
+                            var lastChunkResult: RuntimeExecResult? = null
+                            for (attempt in 1..3) {
+                                if (uploadCancelRequested.get()) {
+                                    _output.value = "Upload paused at ${formatFileSize(offset)} / ${formatFileSize(totalSize)} (resumable)."
+                                    return@launch
+                                }
+                                val res = microRuntimeManager.run(
+                                    command = chunkCmd,
+                                    timeoutMs = 300_000L,
+                                    label = "Upload chunk $chunkIndex/$totalChunks",
+                                    activityTitle = "Colab Image Studio",
+                                    activityBadge = "$pct%",
+                                )
+                                lastChunkResult = res
+                                if (res is RuntimeExecResult.Completed && res.isSuccess && ColabBridge.isChunkAppended(res.stdout)) {
+                                    chunkOk = true
+                                    break
+                                }
+                                if (res is RuntimeExecResult.Cancelled || uploadCancelRequested.get()) {
+                                    _output.value = "Upload paused at ${formatFileSize(offset)} / ${formatFileSize(totalSize)} (resumable)."
+                                    return@launch
+                                }
+                            }
+                            if (!chunkOk) {
+                                _output.value = buildString {
+                                    append("Chunk $chunkIndex/$totalChunks failed at ${formatFileSize(offset)} / ${formatFileSize(totalSize)}. ")
+                                    append("Tap Upload & Warm Up again to resume.\n")
+                                    lastChunkResult?.let { append(formatResult(it)) }
+                                }
+                                return@launch
+                            }
+
+                            offset += bytesRead.toLong()
+                            _uploadProgress.value = (offset.toFloat() / totalSize.toFloat()).coerceIn(0f, 1f)
+                        }
+                    }
+
+                    // Step 3: Atomically finalize partial upload on Colab.
+                    _busyActionLabel.value = "Finalizing ${localModel.displayName} on Colab…"
+                    val finResult = microRuntimeManager.run(
+                        command = ColabBridge.buildUploadFinalizeCommand(
+                            sessionName = current.sessionName,
+                            remotePath = localModel.remotePath,
+                            expectedSizeBytes = localModel.sizeBytes,
+                        ),
+                        timeoutMs = 60_000L,
+                        label = "Finalize Colab upload",
+                        activityTitle = "Colab Image Studio",
+                        activityBadge = "finalizing",
+                    )
+                    if (finResult !is RuntimeExecResult.Completed || !finResult.isSuccess || !ColabBridge.isUploadFinalized(finResult.stdout)) {
+                        _output.value = "Finalize failed:\n${formatResult(finResult)}"
+                        return@launch
+                    }
+                }
+
+                // Step 4: Set active and warm-load into Colab GPU RAM.
+                _uploadProgress.value = null
+                settingsRepository.setColabSettings(
+                    current.copy(
+                        modelId = localModel.remotePath,
+                        modelFamilyHint = localModel.familyHint,
+                        defaultSize = if (localModel.familyHint == "SDXL" || localModel.familyHint == "FLUX_GGUF") {
+                            "1024x1024"
+                        } else {
+                            current.defaultSize
+                        },
+                    ),
+                )
+                _busyActionLabel.value = "Loading ${localModel.displayName} into ${current.gpu}…"
+                _output.value = "Upload complete! Warming up ${localModel.remotePath} [${localModel.familyHint}] on ${current.gpu}…"
+                val warmResult = microRuntimeManager.run(
+                    command = ColabBridge.buildInstallModelCommand(
+                        sessionName = current.sessionName,
+                        gpu = current.gpu,
+                        modelId = localModel.remotePath,
+                        hfToken = hfToken,
+                        familyHint = localModel.familyHint,
+                    ),
+                    timeoutMs = INSTALL_MODEL_TIMEOUT_MS,
+                    label = "Warm up ${localModel.displayName}",
+                    activityTitle = "Colab Image Studio",
+                    activityBadge = "loading",
+                )
+                if (warmResult is RuntimeExecResult.Completed) {
+                    val parsed = ColabBridge.parseRemoteInventory(warmResult.stdout)
+                    val cached = _inventory.value.cachedModels.toMutableList()
+                    if (cached.none { it.id == localModel.remotePath }) {
+                        cached += ColabCachedModel(id = localModel.remotePath, sizeBytes = localModel.sizeBytes)
+                    }
+                    _inventory.value = _inventory.value.copy(
+                        gpuInfo = parsed.gpuInfo ?: _inventory.value.gpuInfo,
+                        loadedModelId = if (warmResult.isSuccess && ColabBridge.isModelReady(warmResult.stdout)) {
+                            localModel.remotePath
+                        } else {
+                            parsed.loadedModelId ?: _inventory.value.loadedModelId
+                        },
+                        diskFreeSummary = parsed.diskFreeSummary ?: _inventory.value.diskFreeSummary,
+                        cachedModels = cached,
+                    )
+                }
+                _output.value = formatResult(warmResult)
+            } finally {
+                runCatching { if (chunkFile.exists()) chunkFile.delete() }
+                _uploadProgress.value = null
+                _busy.value = false
+                _busyActionLabel.value = null
+                uploadCancelRequested.set(false)
+                refreshStatus()
+            }
         }
     }
 
@@ -163,6 +492,7 @@ class ColabStudioViewModel(
                 current.copy(
                     modelId = trimmed,
                     defaultSize = catalog?.defaultSize ?: current.defaultSize,
+                    modelFamilyHint = "AUTO",
                 ),
             )
             val hfToken = settingsRepository.getColabHfToken().takeIf { it.isNotBlank() }
@@ -244,7 +574,7 @@ class ColabStudioViewModel(
             _busy.value = true
             _busyActionLabel.value = "Clearing Colab model cache…"
             _output.value = if (modelId.isNullOrBlank()) {
-                "Clearing HuggingFace model cache on Colab…"
+                "Clearing HuggingFace & uploaded model cache on Colab…"
             } else {
                 "Clearing $modelId from Colab cache…"
             }
@@ -296,7 +626,7 @@ class ColabStudioViewModel(
                     activityBadge = "stopping",
                 )
                 if (result is RuntimeExecResult.Completed && result.isSuccess) {
-                    _inventory.value = _inventory.value.copy(loadedModelId = null, gpuInfo = null)
+                    _inventory.value = _inventory.value.copy(loadedModelId = null, gpuInfo = null, cachedModels = emptyList())
                 }
                 _output.value = formatResult(result)
             } finally {
@@ -323,6 +653,7 @@ class ColabStudioViewModel(
                 size = colab.defaultSize,
                 steps = colab.defaultSteps.takeIf { it > 0 },
                 hfToken = hfToken,
+                familyHint = colab.modelFamilyHint.takeIf { it != "AUTO" },
             )
             val timeoutMs = colab.timeoutSeconds.coerceIn(60, 600) * 1_000L
             _busy.value = true
@@ -374,8 +705,78 @@ class ColabStudioViewModel(
     }
 
     fun stopCurrentAction() {
+        uploadCancelRequested.set(true)
         microRuntimeManager.stopCurrent()
     }
+
+    private fun readUriMetadata(uri: Uri): Pair<String, Long>? = runCatching {
+        var name: String? = null
+        var size = -1L
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nameIdx >= 0 && !cursor.isNull(nameIdx)) name = cursor.getString(nameIdx)
+                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+            }
+        }
+        val finalName = name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "model.safetensors"
+        if (size <= 0L) {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length > 0L) size = afd.length
+            }
+        }
+        finalName to size
+    }.getOrNull()
+
+    private fun skipFully(input: InputStream, bytesToSkip: Long): Boolean {
+        var remaining = bytesToSkip
+        val discard = ByteArray(64 * 1024)
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val read = input.read(discard, 0, minOf(discard.size.toLong(), remaining).toInt())
+                if (read <= 0) return false
+                remaining -= read.toLong()
+            }
+        }
+        return true
+    }
+
+    private fun writeNextChunk(
+        input: InputStream,
+        target: File,
+        maxBytes: Int,
+    ): Pair<Int, String>? = runCatching {
+        target.parentFile?.mkdirs()
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        var totalRead = 0
+        FileOutputStream(target, false).use { out ->
+            while (totalRead < maxBytes) {
+                val want = minOf(buffer.size, maxBytes - totalRead)
+                val n = input.read(buffer, 0, want)
+                if (n < 0) break
+                if (n > 0) {
+                    out.write(buffer, 0, n)
+                    digest.update(buffer, 0, n)
+                    totalRead += n
+                }
+            }
+        }
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        totalRead to hex
+    }.getOrNull()
 
     private fun formatResult(result: RuntimeExecResult): String = when (result) {
         is RuntimeExecResult.Completed -> {

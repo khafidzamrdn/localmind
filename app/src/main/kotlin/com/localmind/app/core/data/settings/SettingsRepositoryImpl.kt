@@ -129,6 +129,8 @@ class SettingsRepositoryImpl(
             prefs[Keys.COLAB_TIMEOUT_SECONDS] = colab.timeoutSeconds
             prefs[Keys.COLAB_DEFAULT_SIZE] = colab.defaultSize
             prefs[Keys.COLAB_DEFAULT_STEPS] = colab.defaultSteps
+            prefs[Keys.COLAB_MODEL_FAMILY_HINT] = colab.modelFamilyHint
+            prefs[Keys.COLAB_LOCAL_MODELS_JSON] = encodeLocalModels(colab.localModels)
         }
     }
 
@@ -180,6 +182,8 @@ class SettingsRepositoryImpl(
                 defaultSize = this[Keys.COLAB_DEFAULT_SIZE] ?: defaults.colab.defaultSize,
                 defaultSteps = this[Keys.COLAB_DEFAULT_STEPS] ?: defaults.colab.defaultSteps,
                 hasHfToken = !this[Keys.COLAB_HF_TOKEN_ENC].isNullOrBlank(),
+                modelFamilyHint = this[Keys.COLAB_MODEL_FAMILY_HINT] ?: defaults.colab.modelFamilyHint,
+                localModels = decodeLocalModels(this[Keys.COLAB_LOCAL_MODELS_JSON]),
             ),
             generation = GenerationParams(
                 temperature = (this[Keys.TEMPERATURE] ?: defaults.generation.temperature.toFloat()).toDouble(),
@@ -196,6 +200,51 @@ class SettingsRepositoryImpl(
                 lowMemory = this[Keys.LOW_MEMORY] ?: defaults.runtime.lowMemory,
             ),
         )
+    }
+
+    private fun encodeLocalModels(models: List<com.localmind.app.core.domain.model.ColabLocalModel>): String {
+        val quote = com.localmind.app.core.tool.MiniJson::quote
+        return buildString {
+            append("{\"items\":[")
+            models.forEachIndexed { index, m ->
+                if (index > 0) append(',')
+                append('{')
+                append("\"id\":").append(quote(m.id)).append(',')
+                append("\"displayName\":").append(quote(m.displayName)).append(',')
+                append("\"uriString\":").append(quote(m.uriString)).append(',')
+                append("\"sizeBytes\":").append(m.sizeBytes).append(',')
+                append("\"remotePath\":").append(quote(m.remotePath)).append(',')
+                append("\"familyHint\":").append(quote(m.familyHint)).append(',')
+                append("\"importedAt\":").append(m.importedAt)
+                append('}')
+            }
+            append("]}")
+        }
+    }
+
+    private fun decodeLocalModels(raw: String?): List<com.localmind.app.core.domain.model.ColabLocalModel> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val root = com.localmind.app.core.tool.MiniJson.parseObject(raw) ?: return emptyList()
+        val items = root["items"] as? List<*> ?: return emptyList()
+        return items.mapNotNull { entry ->
+            val obj = entry as? Map<*, *> ?: return@mapNotNull null
+            val id = obj["id"] as? String ?: return@mapNotNull null
+            val displayName = obj["displayName"] as? String ?: return@mapNotNull null
+            val uriString = obj["uriString"] as? String ?: return@mapNotNull null
+            val remotePath = obj["remotePath"] as? String ?: return@mapNotNull null
+            val sizeBytes = (obj["sizeBytes"] as? Number)?.toLong() ?: 0L
+            val familyHint = (obj["familyHint"] as? String)?.ifBlank { "AUTO" } ?: "AUTO"
+            val importedAt = (obj["importedAt"] as? Number)?.toLong() ?: 0L
+            com.localmind.app.core.domain.model.ColabLocalModel(
+                id = id,
+                displayName = displayName,
+                uriString = uriString,
+                sizeBytes = sizeBytes,
+                remotePath = remotePath,
+                familyHint = familyHint,
+                importedAt = importedAt,
+            )
+        }
     }
 
     private object Keys {
@@ -228,5 +277,7 @@ class SettingsRepositoryImpl(
         val COLAB_DEFAULT_SIZE = stringPreferencesKey("colab_default_size")
         val COLAB_DEFAULT_STEPS = intPreferencesKey("colab_default_steps")
         val COLAB_HF_TOKEN_ENC = stringPreferencesKey("colab_hf_token_enc")
+        val COLAB_MODEL_FAMILY_HINT = stringPreferencesKey("colab_model_family_hint")
+        val COLAB_LOCAL_MODELS_JSON = stringPreferencesKey("colab_local_models_json")
     }
 }
