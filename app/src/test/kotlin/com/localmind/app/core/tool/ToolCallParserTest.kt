@@ -212,4 +212,43 @@ class ToolCallParserTest {
         assertTrue(split.malformed)
         assertTrue(split.visibleText.isEmpty())
     }
+
+    @Test
+    fun `parses DeepSeek DSML block when closing invoke tag is omitted`() {
+        val text = """
+            Baik, saya coba lagi.
+            < | DSML |  calls>
+            < | DSML |  invoke name="termux_run">
+            < | DSML |  parameter name="command" string="true">colab new -s localmind --gpu T4 2>&1 | tail -20</ | DSML |  parameter>
+            < | DSML |  parameter name="purpose" string="true">Membuat sesi Colab baru bernama localmind dengan GPU T4</ | DSML |  parameter>
+            </ | DSML |  calls>
+        """.trimIndent()
+
+        val split = ToolCallParser.split(text)
+
+        assertEquals("Baik, saya coba lagi.", split.visibleText)
+        assertFalse(split.malformed)
+        assertFalse(split.incomplete)
+        assertEquals("termux_run", split.call?.name)
+        assertEquals("colab new -s localmind --gpu T4 2>&1 | tail -20", split.call?.command)
+        assertEquals("Membuat sesi Colab baru bernama localmind dengan GPU T4", split.call?.purpose)
+    }
+
+    @Test
+    fun `parses multiple DSML invokes without closing tags using the last one`() {
+        val text = """
+            < | DSML | calls>
+            < | DSML | invoke name="termux_run">
+            < | DSML | parameter name="command" string="true">pwd</ | DSML | parameter>
+            < | DSML | invoke name="termux_run">
+            < | DSML | parameter name="command" string="true">colab status</ | DSML | parameter>
+            </ | DSML | calls>
+        """.trimIndent()
+
+        val split = ToolCallParser.split(text)
+
+        assertFalse(split.malformed)
+        assertEquals("termux_run", split.call?.name)
+        assertEquals("colab status", split.call?.command)
+    }
 }

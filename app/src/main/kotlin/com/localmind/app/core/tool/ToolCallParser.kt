@@ -75,6 +75,10 @@ object ToolCallParser {
         """<\s*[|｜]\s*DSML\s*[|｜]\s*invoke\b([^>]*)>(.*?)<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*invoke\s*>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
+    private val DSML_INVOKE_OPEN_REGEX = Regex(
+        """<\s*[|｜]\s*DSML\s*[|｜]\s*invoke\b([^>]*)>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
     private val DSML_PARAM_REGEX = Regex(
         """<\s*[|｜]\s*DSML\s*[|｜]\s*parameter\b([^>]*)>(.*?)<\s*/\s*[|｜]\s*DSML\s*[|｜]\s*parameter\s*>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
@@ -211,9 +215,18 @@ object ToolCallParser {
         if (closeMatch.range.first <= openMatch.range.last) return null
         val inner = block.substring(openMatch.range.last + 1, closeMatch.range.first)
 
-        val invokeMatch = DSML_INVOKE_REGEX.findAll(inner).lastOrNull() ?: return null
-        val invokeAttrs = invokeMatch.groupValues[1]
-        val invokeBody = invokeMatch.groupValues[2]
+        val openInvoke = DSML_INVOKE_OPEN_REGEX.findAll(inner).lastOrNull() ?: return null
+        val closedInvoke = DSML_INVOKE_REGEX.findAll(inner).lastOrNull()
+        val invokeAttrs: String
+        val invokeBody: String
+        if (closedInvoke != null && closedInvoke.range.first >= openInvoke.range.first) {
+            invokeAttrs = closedInvoke.groupValues[1]
+            invokeBody = closedInvoke.groupValues[2]
+        } else {
+            // Some DeepSeek deployments omit </ | DSML | invoke> and go straight to </ | DSML | calls>.
+            invokeAttrs = openInvoke.groupValues[1]
+            invokeBody = inner.substring(openInvoke.range.last + 1)
+        }
         val name = XML_NAME_ATTR_REGEX.find(invokeAttrs)?.groupValues?.get(1)?.trim()
             ?.takeIf { it.isNotEmpty() } ?: return null
 
