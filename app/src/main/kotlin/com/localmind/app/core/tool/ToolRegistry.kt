@@ -59,6 +59,8 @@ object ToolRegistry {
         colabGpu: String = "T4",
         colabModel: String = "stabilityai/sdxl-turbo",
         installedTools: List<String> = emptyList(),
+        colabCliInstalled: Boolean = false,
+        colabSignedIn: Boolean = false,
     ): String {
         if (!shellEnabled && !workspaceEnabled && !webFetchEnabled && !colabEnabled) return ""
         val schemas = buildList {
@@ -118,6 +120,21 @@ object ToolRegistry {
                     ""
                 }
                 appendLine("LocalMind Micro Runtime is available (Alpine Linux ARM64, cwd /workspace, apk available$toolsSuffix).")
+                if (colabCliInstalled) {
+                    if (colabSignedIn) {
+                        appendLine(
+                            "Google Colab CLI (`colab`) is installed and signed in. " +
+                                "Safe read-only commands: `colab sessions`, `colab status -s NAME`, `colab usage`, `colab whoami`, `colab ls -s NAME`. " +
+                                "Non-interactive commands (require approval): `colab new -s NAME --gpu T4`, `colab exec -s NAME -f FILE`, `colab run --gpu T4 FILE`, `colab upload`, `colab download`, `colab stop -s NAME`. " +
+                                "Never run interactive commands (`colab repl` without piped stdin, `colab console`, `colab auth`, `colab drivemount`).",
+                        )
+                    } else {
+                        appendLine(
+                            "Google Colab CLI (`colab`) is installed but NOT signed in yet. " +
+                                "Do NOT attempt interactive OAuth login via shell_run. Direct the user to Tools -> Google Colab CLI -> Sign in with Google.",
+                        )
+                    }
+                }
             }
             if (webFetchEnabled) {
                 appendLine("web_fetch is available for reading public HTTP/HTTPS pages after user approval.")

@@ -43,6 +43,9 @@ data class ColabSettings(
     val gpu: String = "T4",
     val modelId: String = "stabilityai/sdxl-turbo",
     val timeoutSeconds: Int = 240,
+    val defaultSize: String = "512x512",
+    val defaultSteps: Int = 0,
+    val hasHfToken: Boolean = false,
 )
 
 data class AppSettings(

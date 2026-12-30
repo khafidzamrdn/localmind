@@ -1,12 +1,43 @@
 package com.localmind.app.core.tool
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.zip.GZIPOutputStream
+
+/** Curated Text-to-Image model entry installable & runnable on Google Colab. */
+data class ColabImageModel(
+    val id: String,
+    val name: String,
+    val family: String,
+    val styleTag: String,
+    val approxSize: String,
+    val minGpu: String,
+    val defaultSteps: Int,
+    val defaultSize: String,
+    val defaultGuidance: Double,
+    val requiresHfToken: Boolean = false,
+    val summary: String,
+)
+
+/** One HuggingFace Hub model cache directory found on the remote Colab VM. */
+data class ColabCachedModel(
+    val id: String,
+    val sizeBytes: Long,
+)
+
+/** Snapshot of the active remote Colab GPU, loaded pipeline, free disk, and model cache. */
+data class ColabRemoteInventory(
+    val gpuInfo: String? = null,
+    val loadedModelId: String? = null,
+    val diskFreeSummary: String? = null,
+    val cachedModels: List<ColabCachedModel> = emptyList(),
+)
 
 /**
  * Builds safe, single-line Micro Runtime commands for driving `google-colab-cli`
  * (`colab new`, `colab exec`, `colab status`, `colab stop`, `colab download`)
- * to generate text-to-image assets on a remote Colab GPU.
+ * to install, warm up, inspect, and run text-to-image models on a remote Colab GPU.
  *
  * Security notes:
  * - All prompt/model/session arguments are single-quote escaped for bash and
@@ -20,16 +51,138 @@ object ColabBridge {
     const val OUTPUT_DIR = "/workspace/images"
     const val SCRIPT_DIR = "/root/localmind-colab"
     const val SCRIPT_PATH = "/root/localmind-colab/generate.py"
+    const val PREPARE_SCRIPT_PATH = "/root/localmind-colab/prepare_model.py"
+    const val INSPECT_SCRIPT_PATH = "/root/localmind-colab/inspect_models.py"
+    const val CLEAR_CACHE_SCRIPT_PATH = "/root/localmind-colab/clear_cache.py"
+
     const val IMAGE_MARKER = "LOCALMIND_IMAGE="
+    const val AUTH_URL_MARKER = "LOCALMIND_COLAB_AUTH_URL="
+    const val AUTH_OK_MARKER = "LOCALMIND_COLAB_AUTH=OK"
+    const val AUTH_EMAIL_MARKER = "LOCALMIND_COLAB_EMAIL="
+    const val MODEL_READY_MARKER = "LOCALMIND_MODEL_READY="
+    const val GPU_INFO_MARKER = "LOCALMIND_GPU_INFO="
+    const val LOADED_MODEL_MARKER = "LOCALMIND_LOADED_MODEL="
+    const val DISK_FREE_MARKER = "LOCALMIND_DISK_FREE="
+    const val CACHED_MODEL_MARKER = "LOCALMIND_CACHED_MODEL="
+    const val CACHE_CLEARED_MARKER = "LOCALMIND_CACHE_CLEARED="
+    const val OAUTH_STATE_PATH = "/tmp/lm_colab_oauth_state.json"
+
+    private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
 
     val GPU_OPTIONS = listOf("T4", "L4", "A100", "CPU")
-    val MODEL_PRESETS = listOf(
-        "SDXL Turbo" to "stabilityai/sdxl-turbo",
-        "SD 1.5" to "stable-diffusion-v1-5/stable-diffusion-v1-5",
-        "SDXL Base" to "stabilityai/stable-diffusion-xl-base-1.0",
-        "FLUX.1-schnell" to "black-forest-labs/FLUX.1-schnell",
-    )
+    val SIZE_OPTIONS = listOf("512x512", "768x768", "1024x1024")
+    val STEP_OPTIONS = listOf(0, 4, 12, 20, 25, 30)
     val TIMEOUT_OPTIONS_SECONDS = listOf(120, 240, 360, 600)
+
+    val MODEL_CATALOG: List<ColabImageModel> = listOf(
+        ColabImageModel(
+            id = "stabilityai/sdxl-turbo",
+            name = "SDXL Turbo",
+            family = "SDXL Turbo",
+            styleTag = "Fast",
+            approxSize = "~6.9 GB",
+            minGpu = "T4 (15 GB)",
+            defaultSteps = 4,
+            defaultSize = "512x512",
+            defaultGuidance = 0.0,
+            requiresHfToken = false,
+            summary = "Ultra-fast 1-4 step generation for quick drafts and previews.",
+        ),
+        ColabImageModel(
+            id = "Lykon/dreamshaper-8",
+            name = "DreamShaper 8",
+            family = "SD 1.5",
+            styleTag = "Photorealistic",
+            approxSize = "~2.1 GB",
+            minGpu = "T4 (15 GB)",
+            defaultSteps = 20,
+            defaultSize = "512x512",
+            defaultGuidance = 7.5,
+            requiresHfToken = false,
+            summary = "Small, fast download with strong photorealism and illustration balance.",
+        ),
+        ColabImageModel(
+            id = "stable-diffusion-v1-5/stable-diffusion-v1-5",
+            name = "SD 1.5",
+            family = "SD 1.5",
+            styleTag = "Lightweight",
+            approxSize = "~4.2 GB",
+            minGpu = "T4 (15 GB)",
+            defaultSteps = 20,
+            defaultSize = "512x512",
+            defaultGuidance = 7.5,
+            requiresHfToken = false,
+            summary = "Classic versatile Stable Diffusion checkpoint compatible with most prompts.",
+        ),
+        ColabImageModel(
+            id = "cagliostrolc/animagine-xl-3.1",
+            name = "Animagine XL 3.1",
+            family = "SDXL",
+            styleTag = "Anime",
+            approxSize = "~6.9 GB",
+            minGpu = "T4 (15 GB)",
+            defaultSteps = 25,
+            defaultSize = "1024x1024",
+            defaultGuidance = 7.0,
+            requiresHfToken = false,
+            summary = "High-resolution anime and stylized character generation on SDXL.",
+        ),
+        ColabImageModel(
+            id = "stabilityai/stable-diffusion-xl-base-1.0",
+            name = "SDXL Base 1.0",
+            family = "SDXL",
+            styleTag = "High Detail",
+            approxSize = "~6.9 GB",
+            minGpu = "T4 (15 GB)",
+            defaultSteps = 25,
+            defaultSize = "1024x1024",
+            defaultGuidance = 7.5,
+            requiresHfToken = false,
+            summary = "Official SDXL base model for detailed 1024x1024 compositions.",
+        ),
+        ColabImageModel(
+            id = "black-forest-labs/FLUX.1-schnell",
+            name = "FLUX.1-schnell",
+            family = "FLUX",
+            styleTag = "Next-Gen",
+            approxSize = "~23 GB",
+            minGpu = "L4 / T4 offload",
+            defaultSteps = 4,
+            defaultSize = "1024x1024",
+            defaultGuidance = 0.0,
+            requiresHfToken = true,
+            summary = "High-quality 4-step typography & realism. Requires HF_TOKEN and uses CPU offload on T4.",
+        ),
+    )
+
+    val MODEL_PRESETS: List<Pair<String, String>> = MODEL_CATALOG.map { it.name to it.id }
+
+    fun findCatalogModel(modelId: String): ColabImageModel? {
+        val trimmed = modelId.trim()
+        return MODEL_CATALOG.firstOrNull { it.id.equals(trimmed, ignoreCase = true) }
+    }
+
+    fun defaultStepsFor(modelId: String): Int {
+        findCatalogModel(modelId)?.let { return it.defaultSteps }
+        val lower = modelId.lowercase()
+        return if ("turbo" in lower || "schnell" in lower) 4 else 20
+    }
+
+    fun defaultSizeFor(modelId: String): String {
+        findCatalogModel(modelId)?.let { return it.defaultSize }
+        val lower = modelId.lowercase()
+        return if (("xl" in lower && "turbo" !in lower) || "flux" in lower || "sd3" in lower) "1024x1024" else "512x512"
+    }
+
+    fun defaultGuidanceFor(modelId: String): Double {
+        findCatalogModel(modelId)?.let { return it.defaultGuidance }
+        val lower = modelId.lowercase()
+        return when {
+            "turbo" in lower || "schnell" in lower -> 0.0
+            "animagine" in lower -> 7.0
+            else -> 7.5
+        }
+    }
 
     /** Pure-JVM safe bash single-quote escaping. */
     fun shellQuote(value: String): String =
@@ -60,6 +213,100 @@ object ColabBridge {
             ?.takeIf { it.startsWith("/") && (it.endsWith(".png", true) || it.endsWith(".jpg", true) || it.endsWith(".jpeg", true) || it.endsWith(".webp", true)) }
     }
 
+    /** Extracts a Google OAuth consent URL emitted by [startLoginCommand]. */
+    fun parseAuthUrl(stdout: String): String? {
+        return stdout.lineSequence()
+            .map { it.trim() }
+            .lastOrNull { it.startsWith(AUTH_URL_MARKER) }
+            ?.removePrefix(AUTH_URL_MARKER)
+            ?.trim()
+            ?.takeIf { it.startsWith("https://accounts.google.com/") }
+    }
+
+    /** Extracts an account email from [AUTH_EMAIL_MARKER] or `colab whoami` output. */
+    fun parseEmail(output: String): String? {
+        val marked = output.lineSequence()
+            .map { it.trim() }
+            .lastOrNull { it.startsWith(AUTH_EMAIL_MARKER) }
+            ?.removePrefix(AUTH_EMAIL_MARKER)
+            ?.trim()
+        if (!marked.isNullOrBlank() && EMAIL_REGEX.matches(marked)) return marked
+        return EMAIL_REGEX.find(output)?.value
+    }
+
+    /** True when [finishLoginCommand] confirmed token persistence. */
+    fun isAuthCompleted(stdout: String): Boolean =
+        stdout.lineSequence().any { it.trim() == AUTH_OK_MARKER }
+
+    /** True when [buildInstallModelCommand] confirmed model download & warm-up. */
+    fun isModelReady(stdout: String): Boolean =
+        stdout.lineSequence().any { it.trim().startsWith(MODEL_READY_MARKER) }
+
+    /** Parses GPU info, loaded model, free disk, and cached HuggingFace models from stdout. */
+    fun parseRemoteInventory(stdout: String): ColabRemoteInventory {
+        var gpuInfo: String? = null
+        var loadedModelId: String? = null
+        var diskFreeSummary: String? = null
+        val cached = mutableListOf<ColabCachedModel>()
+        stdout.lineSequence().map { it.trim() }.forEach { line ->
+            when {
+                line.startsWith(GPU_INFO_MARKER) -> {
+                    gpuInfo = line.removePrefix(GPU_INFO_MARKER).trim().ifBlank { null }
+                }
+                line.startsWith(LOADED_MODEL_MARKER) -> {
+                    val value = line.removePrefix(LOADED_MODEL_MARKER).trim()
+                    loadedModelId = if (value.isBlank() || value.equals("none", ignoreCase = true)) null else value
+                }
+                line.startsWith(DISK_FREE_MARKER) -> {
+                    diskFreeSummary = line.removePrefix(DISK_FREE_MARKER).trim().ifBlank { null }
+                }
+                line.startsWith(CACHED_MODEL_MARKER) -> {
+                    val payload = line.removePrefix(CACHED_MODEL_MARKER).trim()
+                    val sep = payload.lastIndexOf('|')
+                    if (sep > 0) {
+                        val id = payload.substring(0, sep).trim()
+                        val bytes = payload.substring(sep + 1).trim().toLongOrNull() ?: 0L
+                        if (id.isNotEmpty()) {
+                            cached += ColabCachedModel(id = id, sizeBytes = bytes.coerceAtLeast(0L))
+                        }
+                    }
+                }
+            }
+        }
+        return ColabRemoteInventory(
+            gpuInfo = gpuInfo,
+            loadedModelId = loadedModelId,
+            diskFreeSummary = diskFreeSummary,
+            cachedModels = cached.sortedByDescending { it.sizeBytes },
+        )
+    }
+
+    /**
+     * Idempotently writes all LocalMind Colab helper scripts into
+     * `<alpineDir>/root/localmind-colab/` and ensures `<workspaceDir>/images` exists.
+     */
+    fun ensureLocalScripts(alpineDir: File, workspaceDir: File? = null) {
+        if (alpineDir.exists()) {
+            val scriptDir = File(alpineDir, "root/localmind-colab")
+            scriptDir.mkdirs()
+            writeScriptIfChanged(File(scriptDir, "generate.py"), REMOTE_PYTHON_SCRIPT)
+            writeScriptIfChanged(File(scriptDir, "prepare_model.py"), PREPARE_MODEL_PYTHON)
+            writeScriptIfChanged(File(scriptDir, "inspect_models.py"), INSPECT_COLAB_MODELS_PYTHON)
+            writeScriptIfChanged(File(scriptDir, "clear_cache.py"), CLEAR_COLAB_CACHE_PYTHON)
+        }
+        if (workspaceDir != null) {
+            File(workspaceDir, "images").mkdirs()
+        }
+    }
+
+    private fun writeScriptIfChanged(target: File, content: String) {
+        if (target.isFile) {
+            val existing = runCatching { target.readText(Charsets.UTF_8) }.getOrNull()
+            if (existing == content) return
+        }
+        runCatching { target.writeText(content, Charsets.UTF_8) }
+    }
+
     /**
      * Maps a guest `/workspace/...` image path to its real host path inside
      * `filesDir/runtime/workspace/`, rejecting path traversal segments.
@@ -82,8 +329,29 @@ object ColabBridge {
     /** Quick health check command run inside Micro Runtime. */
     fun statusCommand(sessionName: String): String {
         val session = shellQuote(sanitizeSessionName(sessionName))
-        return "command -v colab && colab --version; echo '---'; colab status -s $session 2>&1 || true"
+        return "command -v colab && (colab --version 2>&1 || colab version 2>&1); echo '---'; colab status -s $session 2>&1 || true"
     }
+
+    /** Starts a Colab VM session with the chosen accelerator. */
+    fun startVmCommand(sessionName: String, gpu: String): String {
+        val session = shellQuote(sanitizeSessionName(sessionName))
+        val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
+        val gpuFlag = if (safeGpu == "CPU") "" else " --gpu $safeGpu"
+        return "colab new -s $session$gpuFlag 2>&1"
+    }
+
+    /** Lists active Colab backend sessions. */
+    fun sessionsCommand(): String = "colab sessions 2>&1"
+
+    /** Displays Colab compute-unit balance and usage rate. */
+    fun usageCommand(): String = "colab usage 2>&1"
+
+    /** Displays the currently authenticated Google account and scopes. */
+    fun whoamiCommand(): String = "colab whoami 2>&1"
+
+    /** Signs out of Colab CLI and cleans any pending OAuth state file. */
+    fun logoutCommand(): String =
+        "colab logout 2>&1; rm -f $OAUTH_STATE_PATH; echo 'LOCALMIND_COLAB_LOGOUT=OK'"
 
     /** Stops the remote Colab VM to prevent burning idle compute units. */
     fun stopCommand(sessionName: String): String {
@@ -92,12 +360,82 @@ object ColabBridge {
     }
 
     /**
-     * Installs/refreshes `/root/localmind-colab/generate.py` using base64 decoding
-     * so quoting cannot corrupt Python indentation or escapes.
+     * Step 1 of non-interactive OAuth2 login for `google-colab-cli`.
+     * Generates the authorization URL, preserves PKCE `code_verifier` and `state`
+     * in [OAUTH_STATE_PATH] (mode `0600`), and prints [AUTH_URL_MARKER].
+     */
+    fun startLoginCommand(): String {
+        val b64 = Base64.getEncoder().encodeToString(START_LOGIN_PYTHON.toByteArray(Charsets.UTF_8))
+        return "python3 -c \"import base64; exec(base64.b64decode('$b64').decode('utf-8'))\""
+    }
+
+    /**
+     * Step 2 of non-interactive OAuth2 login for `google-colab-cli`.
+     * Exchanges the pasted authorization code via the saved PKCE state, persists
+     * credentials into the headless keyring, deletes [OAUTH_STATE_PATH], and prints
+     * [AUTH_OK_MARKER].
+     */
+    fun finishLoginCommand(authCode: String): String {
+        val b64 = Base64.getEncoder().encodeToString(FINISH_LOGIN_PYTHON.toByteArray(Charsets.UTF_8))
+        val qCode = shellQuote(authCode.trim())
+        return "LM_COLAB_AUTH_CODE=$qCode python3 -c \"import base64; exec(base64.b64decode('$b64').decode('utf-8'))\""
+    }
+
+    /**
+     * Installs/refreshes `/root/localmind-colab/generate.py` using gzip + base64
+     * decoding so quoting cannot corrupt Python indentation and the command stays
+     * compact under 4,000 characters.
      */
     fun setupCommand(): String {
-        val b64 = Base64.getEncoder().encodeToString(REMOTE_PYTHON_SCRIPT.toByteArray(Charsets.UTF_8))
-        return "mkdir -p $SCRIPT_DIR $OUTPUT_DIR && echo '$b64' | base64 -d > $SCRIPT_PATH && echo 'LOCALMIND_SETUP=OK'"
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(REMOTE_PYTHON_SCRIPT.toByteArray(Charsets.UTF_8)) }
+        val b64 = Base64.getEncoder().encodeToString(out.toByteArray())
+        return "mkdir -p $SCRIPT_DIR $OUTPUT_DIR && echo '$b64' | base64 -d | gunzip > $SCRIPT_PATH && echo 'LOCALMIND_SETUP=OK'"
+    }
+
+    /** Downloads & warms up [modelId] inside the active Colab session kernel. */
+    fun buildInstallModelCommand(
+        sessionName: String,
+        gpu: String,
+        modelId: String,
+        hfToken: String? = null,
+    ): String {
+        val session = sanitizeSessionName(sessionName)
+        val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
+        val safeModel = modelId.trim().ifBlank { "stabilityai/sdxl-turbo" }
+        val gpuFlag = if (safeGpu == "CPU") "" else " --gpu $safeGpu"
+        val qSession = shellQuote(session)
+        val qModel = shellQuote(safeModel)
+        val cleanToken = hfToken?.trim()?.takeIf { it.isNotEmpty() }
+
+        return buildString {
+            append("(colab status -s $qSession >/dev/null 2>&1 || colab new -s $qSession$gpuFlag) && ")
+            append("colab exec --timeout 900 -s $qSession -f $PREPARE_SCRIPT_PATH ")
+            append("--env LM_MODEL=$qModel")
+            if (cleanToken != null) {
+                append(" --env HF_TOKEN=${shellQuote(cleanToken)}")
+            }
+            append(" 2>&1")
+        }
+    }
+
+    /** Inspects the active Colab VM GPU, loaded pipeline, free disk, and HF cache. */
+    fun buildInspectModelsCommand(sessionName: String): String {
+        val qSession = shellQuote(sanitizeSessionName(sessionName))
+        return "colab exec --timeout 60 -s $qSession -f $INSPECT_SCRIPT_PATH 2>&1"
+    }
+
+    /** Clears one cached model or the entire HuggingFace image model cache on Colab. */
+    fun buildClearModelCacheCommand(sessionName: String, modelId: String? = null): String {
+        val qSession = shellQuote(sanitizeSessionName(sessionName))
+        val target = modelId?.trim()?.takeIf { it.isNotEmpty() }
+        return buildString {
+            append("colab exec --timeout 60 -s $qSession -f $CLEAR_CACHE_SCRIPT_PATH")
+            if (target != null) {
+                append(" --env LM_CLEAR_MODEL=${shellQuote(target)}")
+            }
+            append(" 2>&1")
+        }
     }
 
     /**
@@ -116,13 +454,15 @@ object ColabBridge {
         size: String?,
         steps: Int?,
         timestampMillis: Long = System.currentTimeMillis(),
+        hfToken: String? = null,
+        guidance: Double? = null,
+        seed: Long? = null,
     ): String {
         val session = sanitizeSessionName(sessionName)
         val safeGpu = gpu.trim().uppercase().takeIf { it in GPU_OPTIONS } ?: "T4"
         val safeModel = modelId.trim().ifBlank { "stabilityai/sdxl-turbo" }
         val (w, h) = parseSize(size)
-        val safeSteps = (steps ?: if (safeModel.contains("turbo", true) || safeModel.contains("schnell", true)) 4 else 20)
-            .coerceIn(1, 50)
+        val safeSteps = (steps ?: defaultStepsFor(safeModel)).coerceIn(1, 50)
         val localOut = "$OUTPUT_DIR/lm_$timestampMillis.png"
 
         val gpuFlag = if (safeGpu == "CPU") "" else " --gpu $safeGpu"
@@ -131,6 +471,7 @@ object ColabBridge {
         val qPrompt = shellQuote(prompt.trim())
         val qNeg = shellQuote(negativePrompt.orEmpty().trim())
         val qOut = shellQuote(localOut)
+        val cleanToken = hfToken?.trim()?.takeIf { it.isNotEmpty() }
 
         return buildString {
             append("test -f $SCRIPT_PATH || { echo 'Missing $SCRIPT_PATH — tap Setup script in Tools first.' >&2; exit 2; }; ")
@@ -142,7 +483,17 @@ object ColabBridge {
             append("--env LM_NEG=$qNeg ")
             append("--env LM_WIDTH=$w ")
             append("--env LM_HEIGHT=$h ")
-            append("--env LM_STEPS=$safeSteps && ")
+            append("--env LM_STEPS=$safeSteps")
+            if (guidance != null) {
+                append(" --env LM_GUIDANCE=$guidance")
+            }
+            if (seed != null) {
+                append(" --env LM_SEED=$seed")
+            }
+            if (cleanToken != null) {
+                append(" --env HF_TOKEN=${shellQuote(cleanToken)}")
+            }
+            append(" && ")
             append("colab download -s $qSession /content/lm_out.png $qOut && ")
             append("echo '${IMAGE_MARKER}'$qOut")
         }
@@ -150,58 +501,530 @@ object ColabBridge {
 
     /**
      * Python script executed inside the remote Google Colab kernel.
-     * Caches the loaded Diffusers pipeline in module globals so subsequent images
-     * on the same session skip model download & loading.
+     * Supports SD 1.5, SDXL, SDXL Turbo, Animagine XL, FLUX, SD3, and single-file
+     * `.safetensors`/`.ckpt` URLs while keeping the active pipeline cached in RAM.
      */
     val REMOTE_PYTHON_SCRIPT = """
 import os, sys, subprocess
 
-def _ensure_pkgs():
-    try:
-        import diffusers, transformers, accelerate, torch  # noqa
-    except ImportError:
-        print("[localmind] Installing diffusers/transformers/accelerate...", flush=True)
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "diffusers", "transformers", "accelerate", "safetensors", "Pillow"])
-
-_ensure_pkgs()
-import torch
-from diffusers import AutoPipelineForText2Image
-
-model_id = os.environ.get("LM_MODEL", "stabilityai/sdxl-turbo")
+model_id = os.environ.get("LM_MODEL", "stabilityai/sdxl-turbo").strip()
 prompt = os.environ.get("LM_PROMPT", "").strip()
 neg = os.environ.get("LM_NEG", "").strip() or None
 width = int(os.environ.get("LM_WIDTH", "512"))
 height = int(os.environ.get("LM_HEIGHT", "512"))
 steps = int(os.environ.get("LM_STEPS", "4"))
+guidance_env = os.environ.get("LM_GUIDANCE", "").strip()
+seed_env = os.environ.get("LM_SEED", "").strip()
+hf_token = os.environ.get("HF_TOKEN", "").strip() or None
 
 if not prompt:
     sys.exit("LM_PROMPT is empty")
 
+lower = model_id.lower()
+need_extra = ("flux" in lower or "sd3" in lower)
+
+def _ensure_pkgs():
+    missing = []
+    for mod, pkg in [
+        ("diffusers", "diffusers"),
+        ("transformers", "transformers"),
+        ("accelerate", "accelerate"),
+        ("safetensors", "safetensors"),
+        ("PIL", "Pillow"),
+    ]:
+        try:
+            __import__(mod)
+        except ImportError:
+            missing.append(pkg)
+    if need_extra:
+        for mod, pkg in [("sentencepiece", "sentencepiece"), ("google.protobuf", "protobuf")]:
+            try:
+                __import__(mod)
+            except ImportError:
+                missing.append(pkg)
+    if missing:
+        print(f"[localmind] Installing {', '.join(missing)}...", flush=True)
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
+
+_ensure_pkgs()
+import torch
+from diffusers import AutoPipelineForText2Image
+
 device = "cuda" if torch.cuda.is_available() else "cpu"
-dtype = torch.float16 if device == "cuda" else torch.float32
+if device == "cuda" and need_extra and getattr(torch.cuda, "is_bf16_supported", lambda: False)():
+    dtype = torch.bfloat16
+elif device == "cuda":
+    dtype = torch.float16
+else:
+    dtype = torch.float32
+
+vram_gb = 0.0
+if device == "cuda":
+    props = torch.cuda.get_device_properties(0)
+    vram_gb = props.total_memory / (1024 ** 3)
+
+def _load_pipeline(target):
+    tl = target.lower()
+    is_single = tl.endswith(".safetensors") or tl.endswith(".ckpt") or tl.startswith("http://") or tl.startswith("https://")
+    token_kw = {"token": hf_token} if hf_token else {}
+    if is_single:
+        from diffusers import StableDiffusionPipeline, StableDiffusionXLPipeline
+        primary = StableDiffusionXLPipeline if "xl" in tl else StableDiffusionPipeline
+        fallback = StableDiffusionPipeline if primary is StableDiffusionXLPipeline else StableDiffusionXLPipeline
+        try:
+            return primary.from_single_file(target, torch_dtype=dtype, **token_kw)
+        except Exception as first_err:
+            print(f"[localmind] Single-file primary loader failed ({first_err}), retrying fallback...", flush=True)
+            return fallback.from_single_file(target, torch_dtype=dtype, **token_kw)
+    if device == "cuda" and dtype == torch.float16 and "xl" in tl:
+        try:
+            return AutoPipelineForText2Image.from_pretrained(target, torch_dtype=dtype, variant="fp16", **token_kw)
+        except Exception as err:
+            if "variant" in str(err).lower() or "fp16" in str(err).lower() or "safetensors" in str(err).lower():
+                print("[localmind] No fp16 variant found, retrying default weights...", flush=True)
+                return AutoPipelineForText2Image.from_pretrained(target, torch_dtype=dtype, **token_kw)
+            raise
+    return AutoPipelineForText2Image.from_pretrained(target, torch_dtype=dtype, **token_kw)
 
 cache = globals().setdefault("_LM_PIPE_CACHE", {})
 if cache.get("model_id") != model_id:
-    print(f"[localmind] Loading {model_id} on {device} ({dtype})...", flush=True)
-    pipe = AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype, variant="fp16" if dtype == torch.float16 else None) if "xl" in model_id.lower() else AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype)
-    pipe = pipe.to(device)
-    if device == "cuda" and hasattr(pipe, "enable_attention_slicing"):
-        pipe.enable_attention_slicing()
+    print(f"[localmind] Loading {model_id} on {device} ({dtype}, VRAM {vram_gb:.1f} GB)...", flush=True)
+    pipe = _load_pipeline(model_id)
+    if device == "cuda" and need_extra and vram_gb < 22.0 and hasattr(pipe, "enable_model_cpu_offload"):
+        print("[localmind] Enabling model CPU offload for T4/low-VRAM GPU...", flush=True)
+        pipe.enable_model_cpu_offload()
+        if hasattr(pipe, "enable_vae_tiling"):
+            pipe.enable_vae_tiling()
+    else:
+        pipe = pipe.to(device)
+        if device == "cuda":
+            if hasattr(pipe, "enable_attention_slicing"):
+                pipe.enable_attention_slicing()
+            if hasattr(pipe, "enable_vae_slicing"):
+                pipe.enable_vae_slicing()
     cache["model_id"] = model_id
     cache["pipe"] = pipe
 else:
     pipe = cache["pipe"]
     print(f"[localmind] Reusing cached {model_id} on {device}", flush=True)
 
-kwargs = {"prompt": prompt, "width": width, "height": height, "num_inference_steps": steps}
-if "turbo" in model_id.lower() or "schnell" in model_id.lower():
-    kwargs["guidance_scale"] = 0.0
-elif neg:
-    kwargs["negative_prompt"] = neg
+if guidance_env:
+    guidance = float(guidance_env)
+elif "turbo" in lower or "schnell" in lower:
+    guidance = 0.0
+elif "animagine" in lower:
+    guidance = 7.0
+else:
+    guidance = 7.5
 
-print(f"[localmind] Generating {width}x{height}, {steps} steps...", flush=True)
+kwargs = {
+    "prompt": prompt,
+    "width": width,
+    "height": height,
+    "num_inference_steps": steps,
+    "guidance_scale": guidance,
+}
+if neg and guidance > 0.0:
+    kwargs["negative_prompt"] = neg
+if seed_env:
+    gen_device = "cuda" if (device == "cuda" and not (need_extra and vram_gb < 22.0)) else "cpu"
+    kwargs["generator"] = torch.Generator(device=gen_device).manual_seed(int(seed_env))
+
+print(f"[localmind] Generating {width}x{height}, {steps} steps, cfg={guidance}...", flush=True)
 img = pipe(**kwargs).images[0]
 img.save("/content/lm_out.png")
 print("[localmind] Saved /content/lm_out.png", flush=True)
+""".trimIndent() + "\n"
+
+    internal val PREPARE_MODEL_PYTHON = """
+import os, sys, subprocess
+
+model_id = os.environ.get("LM_MODEL", "stabilityai/sdxl-turbo").strip()
+hf_token = os.environ.get("HF_TOKEN", "").strip() or None
+if not model_id:
+    sys.exit("LM_MODEL is empty")
+
+lower = model_id.lower()
+need_extra = ("flux" in lower or "sd3" in lower)
+
+missing = []
+for mod, pkg in [
+    ("diffusers", "diffusers"),
+    ("transformers", "transformers"),
+    ("accelerate", "accelerate"),
+    ("safetensors", "safetensors"),
+    ("PIL", "Pillow"),
+]:
+    try:
+        __import__(mod)
+    except ImportError:
+        missing.append(pkg)
+if need_extra:
+    for mod, pkg in [("sentencepiece", "sentencepiece"), ("google.protobuf", "protobuf")]:
+        try:
+            __import__(mod)
+        except ImportError:
+            missing.append(pkg)
+if missing:
+    print(f"[localmind] Installing {', '.join(missing)}...", flush=True)
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
+
+import torch
+from diffusers import AutoPipelineForText2Image
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+if device == "cuda" and need_extra and getattr(torch.cuda, "is_bf16_supported", lambda: False)():
+    dtype = torch.bfloat16
+elif device == "cuda":
+    dtype = torch.float16
+else:
+    dtype = torch.float32
+
+vram_gb = 0.0
+gpu_info = "CPU"
+if device == "cuda":
+    props = torch.cuda.get_device_properties(0)
+    vram_gb = props.total_memory / (1024 ** 3)
+    gpu_info = f"{props.name} ({vram_gb:.1f} GB)"
+
+token_kw = {"token": hf_token} if hf_token else {}
+is_single = lower.endswith(".safetensors") or lower.endswith(".ckpt") or lower.startswith("http://") or lower.startswith("https://")
+
+print(f"[localmind] Downloading & warming up {model_id} on {gpu_info}...", flush=True)
+if is_single:
+    from diffusers import StableDiffusionPipeline, StableDiffusionXLPipeline
+    primary = StableDiffusionXLPipeline if "xl" in lower else StableDiffusionPipeline
+    fallback = StableDiffusionPipeline if primary is StableDiffusionXLPipeline else StableDiffusionXLPipeline
+    try:
+        pipe = primary.from_single_file(model_id, torch_dtype=dtype, **token_kw)
+    except Exception as first_err:
+        print(f"[localmind] Single-file primary loader failed ({first_err}), retrying fallback...", flush=True)
+        pipe = fallback.from_single_file(model_id, torch_dtype=dtype, **token_kw)
+elif device == "cuda" and dtype == torch.float16 and "xl" in lower:
+    try:
+        pipe = AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype, variant="fp16", **token_kw)
+    except Exception as err:
+        if "variant" in str(err).lower() or "fp16" in str(err).lower() or "safetensors" in str(err).lower():
+            print("[localmind] No fp16 variant found, retrying default weights...", flush=True)
+            pipe = AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype, **token_kw)
+        else:
+            raise
+else:
+    pipe = AutoPipelineForText2Image.from_pretrained(model_id, torch_dtype=dtype, **token_kw)
+
+if device == "cuda" and need_extra and vram_gb < 22.0 and hasattr(pipe, "enable_model_cpu_offload"):
+    pipe.enable_model_cpu_offload()
+    if hasattr(pipe, "enable_vae_tiling"):
+        pipe.enable_vae_tiling()
+else:
+    pipe = pipe.to(device)
+    if device == "cuda":
+        if hasattr(pipe, "enable_attention_slicing"):
+            pipe.enable_attention_slicing()
+        if hasattr(pipe, "enable_vae_slicing"):
+            pipe.enable_vae_slicing()
+
+cache = globals().setdefault("_LM_PIPE_CACHE", {})
+cache["model_id"] = model_id
+cache["pipe"] = pipe
+
+print("${GPU_INFO_MARKER}" + gpu_info, flush=True)
+print("${LOADED_MODEL_MARKER}" + model_id, flush=True)
+print("${MODEL_READY_MARKER}" + model_id, flush=True)
+""".trimIndent() + "\n"
+
+    internal val INSPECT_COLAB_MODELS_PYTHON = """
+import os, shutil
+
+gpu_info = "CPU"
+try:
+    import torch
+    if torch.cuda.is_available():
+        props = torch.cuda.get_device_properties(0)
+        vram_gb = props.total_memory / (1024 ** 3)
+        gpu_info = f"{props.name} ({vram_gb:.1f} GB)"
+except Exception:
+    pass
+
+cache = globals().get("_LM_PIPE_CACHE") or {}
+loaded = cache.get("model_id") or "none"
+
+target_disk = "/content" if os.path.exists("/content") else "/"
+try:
+    usage = shutil.disk_usage(target_disk)
+    disk_free = f"{usage.free / (1024 ** 3):.1f} GB free / {usage.total / (1024 ** 3):.1f} GB"
+except Exception:
+    disk_free = "unknown"
+
+hf_home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
+hub_dir = os.path.join(hf_home, "hub")
+
+print("${GPU_INFO_MARKER}" + gpu_info, flush=True)
+print("${LOADED_MODEL_MARKER}" + str(loaded), flush=True)
+print("${DISK_FREE_MARKER}" + disk_free, flush=True)
+
+if os.path.isdir(hub_dir):
+    for entry in sorted(os.listdir(hub_dir)):
+        if not entry.startswith("models--"):
+            continue
+        full = os.path.join(hub_dir, entry)
+        if not os.path.isdir(full):
+            continue
+        total_bytes = 0
+        for root, _, files in os.walk(full):
+            for fname in files:
+                fpath = os.path.join(root, fname)
+                try:
+                    if not os.path.islink(fpath):
+                        total_bytes += os.path.getsize(fpath)
+                except OSError:
+                    pass
+        repo_id = entry[len("models--"):].replace("--", "/")
+        print("${CACHED_MODEL_MARKER}" + f"{repo_id}|{total_bytes}", flush=True)
+""".trimIndent() + "\n"
+
+    internal val CLEAR_COLAB_CACHE_PYTHON = """
+import gc, os, shutil
+
+target_model = os.environ.get("LM_CLEAR_MODEL", "").strip()
+cache = globals().get("_LM_PIPE_CACHE")
+if isinstance(cache, dict):
+    if not target_model or cache.get("model_id") == target_model:
+        cache.clear()
+gc.collect()
+try:
+    import torch
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+except Exception:
+    pass
+
+hf_home = os.environ.get("HF_HOME") or os.path.expanduser("~/.cache/huggingface")
+hub_dir = os.path.join(hf_home, "hub")
+freed = 0
+
+def _dir_size(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for fname in files:
+            fpath = os.path.join(root, fname)
+            try:
+                if not os.path.islink(fpath):
+                    total += os.path.getsize(fpath)
+            except OSError:
+                pass
+    return total
+
+if os.path.isdir(hub_dir):
+    expected = ("models--" + target_model.replace("/", "--")) if target_model else None
+    for entry in list(os.listdir(hub_dir)):
+        if not entry.startswith("models--"):
+            continue
+        if expected and entry != expected:
+            continue
+        full = os.path.join(hub_dir, entry)
+        if os.path.isdir(full):
+            freed += _dir_size(full)
+            shutil.rmtree(full, ignore_errors=True)
+
+print("${CACHE_CLEARED_MARKER}" + str(freed), flush=True)
+""".trimIndent() + "\n"
+
+    internal val START_LOGIN_PYTHON = """
+import json
+import os
+import sys
+from importlib import resources
+
+try:
+    from colab_cli import auth as colab_auth
+    from google_auth_oauthlib.flow import InstalledAppFlow
+except ImportError as exc:
+    sys.exit(f"google-colab-cli is not installed properly: {exc}")
+
+DEFAULT_SCOPES = [
+    "openid",
+    "https://www.googleapis.com/auth/userinfo.profile",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/cloud-platform",
+    "https://www.googleapis.com/auth/colaboratory",
+    "https://www.googleapis.com/auth/drive.file",
+]
+DEFAULT_REDIRECT = "https://sdk.cloud.google.com/applicationdefaultauthcode.html"
+STATE_PATH = "$OAUTH_STATE_PATH"
+
+config_path = os.path.expanduser("~/.colab-cli-oauth-config.json")
+client_config = None
+if os.path.exists(config_path):
+    with open(config_path, "r", encoding="utf-8") as handle:
+        client_config = json.load(handle)
+else:
+    cfg_res = resources.files("colab_cli").joinpath("oauth_config.json")
+    if cfg_res.is_file():
+        client_config = json.loads(cfg_res.read_text(encoding="utf-8"))
+
+if not client_config:
+    sys.exit("Colab CLI OAuth client config not found.")
+
+scopes = list(getattr(colab_auth, "PUBLIC_SCOPES", DEFAULT_SCOPES))
+redirect_uri = getattr(colab_auth, "REMOTE_REDIRECT_URI", DEFAULT_REDIRECT)
+flow = InstalledAppFlow.from_client_config(client_config, scopes)
+flow.redirect_uri = redirect_uri
+auth_url, state = flow.authorization_url(prompt="consent", token_usage="remote")
+
+payload = {"code_verifier": getattr(flow, "code_verifier", None), "state": state}
+os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+fd = os.open(STATE_PATH, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+try:
+    os.chmod(STATE_PATH, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+except Exception:
+    try:
+        os.unlink(STATE_PATH)
+    except OSError:
+        pass
+    raise
+
+print("${AUTH_URL_MARKER}" + auth_url, flush=True)
+""".trimIndent() + "\n"
+
+    internal val FINISH_LOGIN_PYTHON = """
+import base64
+import json
+import os
+import subprocess
+import sys
+from importlib import resources
+
+try:
+    from colab_cli import auth as colab_auth
+    from google_auth_oauthlib.flow import InstalledAppFlow
+except ImportError as exc:
+    sys.exit(f"google-colab-cli is not installed properly: {exc}")
+
+DEFAULT_SCOPES = [
+    "openid",
+    "https://www.googleapis.com/auth/userinfo.profile",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/cloud-platform",
+    "https://www.googleapis.com/auth/colaboratory",
+    "https://www.googleapis.com/auth/drive.file",
+]
+DEFAULT_REDIRECT = "https://sdk.cloud.google.com/applicationdefaultauthcode.html"
+STATE_PATH = "$OAUTH_STATE_PATH"
+
+code = os.environ.get("LM_COLAB_AUTH_CODE", "").strip()
+if not code:
+    sys.exit("Authorization code is empty.")
+
+try:
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as handle:
+            saved_state = json.load(handle)
+    except FileNotFoundError:
+        sys.exit("Login session expired. Tap Sign in with Google again.")
+
+    config_path = os.path.expanduser("~/.colab-cli-oauth-config.json")
+    client_config = None
+    if os.path.exists(config_path):
+        with open(config_path, "r", encoding="utf-8") as handle:
+            client_config = json.load(handle)
+    else:
+        cfg_res = resources.files("colab_cli").joinpath("oauth_config.json")
+        if cfg_res.is_file():
+            client_config = json.loads(cfg_res.read_text(encoding="utf-8"))
+
+    if not client_config:
+        sys.exit("Colab CLI OAuth client config not found.")
+
+    scopes = list(getattr(colab_auth, "PUBLIC_SCOPES", DEFAULT_SCOPES))
+    redirect_uri = getattr(colab_auth, "REMOTE_REDIRECT_URI", DEFAULT_REDIRECT)
+    flow = InstalledAppFlow.from_client_config(
+        client_config,
+        scopes,
+        state=saved_state.get("state"),
+    )
+    flow.redirect_uri = redirect_uri
+    code_verifier = saved_state.get("code_verifier")
+    if code_verifier:
+        flow.code_verifier = code_verifier
+
+    flow.oauth2session.scope = None
+    token = flow.fetch_token(code=code)
+    flow.oauth2session.scope = token.get("scope")
+    creds = flow.credentials
+    creds_json = creds.to_json()
+
+    saved_to_keyring = False
+    save_fn = getattr(colab_auth, "_save_token_to_keyring", None)
+    if callable(save_fn):
+        try:
+            save_fn(creds_json)
+            saved_to_keyring = True
+        except Exception as exc:
+            print(f"[localmind] Keyring save warning: {exc}", file=sys.stderr, flush=True)
+
+    if saved_to_keyring:
+        remove_legacy = getattr(colab_auth, "_remove_legacy_token", None)
+        if callable(remove_legacy):
+            try:
+                remove_legacy()
+            except Exception:
+                pass
+    else:
+        legacy_path = getattr(
+            colab_auth,
+            "LEGACY_TOKEN_PATH",
+            os.path.expanduser("~/.config/colab-cli/token.json"),
+        )
+        os.makedirs(os.path.dirname(legacy_path), mode=0o700, exist_ok=True)
+        fd = os.open(legacy_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.chmod(legacy_path, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(creds_json)
+
+    email = None
+    id_token = token.get("id_token") if isinstance(token, dict) else None
+    if isinstance(id_token, str) and id_token.count(".") >= 2:
+        try:
+            payload_b64 = id_token.split(".")[1]
+            payload_b64 += "=" * (-len(payload_b64) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
+            candidate = claims.get("email")
+            if isinstance(candidate, str) and "@" in candidate:
+                email = candidate.strip()
+        except Exception:
+            pass
+
+    if not email:
+        try:
+            proc = subprocess.run(
+                ["colab", "whoami"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout:
+                for line in proc.stdout.splitlines():
+                    if "@" in line:
+                        for part in line.replace(":", " ").replace(",", " ").split():
+                            if "@" in part and "." in part.split("@")[-1]:
+                                email = part.strip("<>()\"'")
+                                break
+                    if email:
+                        break
+        except Exception:
+            pass
+
+    if email:
+        print("${AUTH_EMAIL_MARKER}" + email, flush=True)
+    print("${AUTH_OK_MARKER}", flush=True)
+finally:
+    try:
+        os.unlink(STATE_PATH)
+    except OSError:
+        pass
 """.trimIndent() + "\n"
 }

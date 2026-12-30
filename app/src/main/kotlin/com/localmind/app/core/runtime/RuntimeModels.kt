@@ -48,6 +48,8 @@ data class MicroRuntimeStatus(
     val storage: RuntimeStorageInfo = RuntimeStorageInfo(),
     val installedPresetIds: Set<String> = emptySet(),
     val installedToolLabels: List<String> = emptyList(),
+    val colabCliInstalled: Boolean = false,
+    val colabSignedIn: Boolean = false,
     val dnsSummary: String,
     val workspacePath: String,
 ) {

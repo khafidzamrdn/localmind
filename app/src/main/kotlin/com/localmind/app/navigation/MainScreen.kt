@@ -60,6 +60,8 @@ import com.localmind.app.feature.activity.ActivityScreen
 import com.localmind.app.feature.activity.ActivityViewModel
 import com.localmind.app.feature.chat.ChatScreen
 import com.localmind.app.feature.chat.ChatViewModel
+import com.localmind.app.feature.colab.ColabStudioScreen
+import com.localmind.app.feature.colab.ColabStudioViewModel
 import com.localmind.app.feature.models.ModelsScreen
 import com.localmind.app.feature.models.ModelsViewModel
 import com.localmind.app.feature.projects.ProjectsScreen
@@ -173,6 +175,7 @@ fun MainScreen() {
                     ModelsScreen(
                         viewModel = modelsViewModel,
                         onManageProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
+                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) },
                     )
                 }
 
@@ -194,6 +197,7 @@ fun MainScreen() {
                         onOpenWorkspace = { navController.navigate(PROJECTS_ROUTE) },
                         onOpenMicroRuntime = { navController.navigate(MICRO_RUNTIME_CONSOLE_ROUTE) },
                         onOpenProviders = { navController.navigate(API_PROVIDERS_ROUTE) },
+                        onOpenColabStudio = { navController.navigate(COLAB_STUDIO_ROUTE) },
                     )
                 }
 
@@ -350,7 +354,7 @@ private fun OneUiBottomBar(
         ) {
             Destination.entries.forEach { destination ->
                 val selected = currentRoute == destination.route ||
-                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == MICRO_RUNTIME_CONSOLE_ROUTE)) ||
+                    (destination == Destination.Tools && (currentRoute == PROJECTS_ROUTE || currentRoute == MICRO_RUNTIME_CONSOLE_ROUTE || currentRoute == COLAB_STUDIO_ROUTE)) ||
                     (destination == Destination.Models && currentRoute == API_PROVIDERS_ROUTE)
                 val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 val interactionSource = remember { MutableInteractionSource() }
@@ -408,3 +412,4 @@ private fun NavHostController.navigateToTab(destination: Destination) {
 private const val PROJECTS_ROUTE = "projects"
 private const val API_PROVIDERS_ROUTE = "api-providers"
 private const val MICRO_RUNTIME_CONSOLE_ROUTE = "micro-runtime-console"
+private const val COLAB_STUDIO_ROUTE = "colab-studio"

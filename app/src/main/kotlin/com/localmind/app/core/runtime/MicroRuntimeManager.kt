@@ -41,6 +41,8 @@ class MicroRuntimeManager(
         val storage = installer.storageInfo()
         val presetIds = if (installed) RuntimePresets.installedPresetIds(installer.alpineDir) else emptySet()
         val toolLabels = if (installed) RuntimePresets.installedAgentToolLabels(installer.alpineDir) else emptyList()
+        val colabCliInstalled = "colab" in presetIds
+        val colabSignedIn = installed && ColabKeyring.hasStoredCredentials(installer.alpineDir)
         return MicroRuntimeStatus(
             abiSupported = abiSupported,
             binaries = binaries,
@@ -50,6 +52,8 @@ class MicroRuntimeManager(
             storage = storage,
             installedPresetIds = presetIds,
             installedToolLabels = toolLabels,
+            colabCliInstalled = colabCliInstalled,
+            colabSignedIn = colabSignedIn,
             dnsSummary = dnsSummary,
             workspacePath = "/workspace",
         )
@@ -72,6 +76,7 @@ class MicroRuntimeManager(
                     ),
                 )
             }
+            ColabKeyring.ensureConfigured(installer.alpineDir)
         } finally {
             endForegroundOp(opStarted)
         }

@@ -1,0 +1,872 @@
+package com.localmind.app.feature.colab
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.localmind.app.core.tool.ColabBridge
+import com.localmind.app.core.tool.ColabImageModel
+import com.localmind.app.core.ui.components.KeyValueRow
+import com.localmind.app.core.ui.components.LogConsoleBlock
+import com.localmind.app.core.ui.components.OneUiSectionLabel
+import com.localmind.app.core.ui.components.PanelCard
+import com.localmind.app.core.ui.components.StatusBadge
+import com.localmind.app.core.ui.components.TechnicalDivider
+import com.localmind.app.core.ui.theme.LocalMindExtras
+import com.localmind.app.core.ui.theme.MonoIdStyle
+import com.localmind.app.core.ui.theme.MonoMetricStyle
+import com.localmind.app.core.util.formatFileSize
+import java.io.File
+
+@Composable
+fun ColabStudioScreen(
+    viewModel: ColabStudioViewModel,
+    onBack: () -> Unit,
+    onOpenTools: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
+    val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val busyActionLabel by viewModel.busyActionLabel.collectAsStateWithLifecycle()
+    val output by viewModel.output.collectAsStateWithLifecycle()
+    val inventory by viewModel.inventory.collectAsStateWithLifecycle()
+    val galleryImages by viewModel.galleryImages.collectAsStateWithLifecycle()
+
+    val extras = LocalMindExtras.current
+    val colab = settings.colab
+    val canRunColab = microStatus.ready && microStatus.colabCliInstalled && microStatus.colabSignedIn
+
+    var sessionDraft by remember(colab.sessionName) { mutableStateOf(colab.sessionName) }
+    var customModelDraft by remember { mutableStateOf("") }
+    var hfTokenDraft by remember { mutableStateOf("") }
+    var testPromptDraft by remember { mutableStateOf("") }
+    var testNegativeDraft by remember { mutableStateOf("") }
+    var confirmClearCache by remember { mutableStateOf(false) }
+    var pendingDeleteFile by remember { mutableStateOf<File?>(null) }
+    var viewerFile by remember { mutableStateOf<File?>(null) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshStatus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (confirmClearCache) {
+        AlertDialog(
+            onDismissRequest = { confirmClearCache = false },
+            title = { Text("Clear Colab model cache?") },
+            text = {
+                Text(
+                    "Unloads the active pipeline from GPU RAM and deletes downloaded HuggingFace image models " +
+                        "from the remote Colab VM disk.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmClearCache = false
+                        viewModel.clearColabCache(null)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text("Clear Cache") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearCache = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    pendingDeleteFile?.let { fileToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteFile = null },
+            title = { Text("Delete image?") },
+            text = { Text("Remove ${fileToDelete.name} from /workspace/images?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingDeleteFile = null
+                        viewModel.deleteGalleryImage(fileToDelete)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteFile = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    viewerFile?.let { file ->
+        FullscreenImageDialog(
+            file = file,
+            onDismiss = { viewerFile = null },
+        )
+    }
+
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item(key = "header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = "Back",
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Colab Image Studio",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Text-to-Image models · Google Colab GPU",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.mutedText,
+                    )
+                }
+            }
+        }
+
+        if (busy) {
+            item(key = "busy-banner") {
+                PanelCard(borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = busyActionLabel ?: "Working on Colab…",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = viewModel::stopCurrentAction,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                            ) { Text("Stop") }
+                        }
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+
+        // 1. Runtime & Session
+        item(key = "session-label") { OneUiSectionLabel("Runtime & session") }
+        item(key = "session-card") {
+            PanelCard {
+                KeyValueRow(
+                    label = "Colab CLI",
+                    value = if (microStatus.colabCliInstalled) "INSTALLED" else "NOT INSTALLED",
+                    valueColor = if (microStatus.colabCliInstalled) extras.success else extras.mutedText,
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Google Account",
+                    value = if (microStatus.colabSignedIn) "SIGNED IN" else "NOT SIGNED IN",
+                    valueColor = if (microStatus.colabSignedIn) extras.success else extras.warning,
+                )
+                if (!canRunColab) {
+                    TechnicalDivider()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = when {
+                                !microStatus.ready -> "Install Alpine in Micro Runtime first."
+                                !microStatus.colabCliInstalled -> "Install Colab CLI from Tools first."
+                                else -> "Sign in to Google Colab CLI in Tools first."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extras.warning,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenTools) { Text("Go to Tools →") }
+                    }
+                }
+                TechnicalDivider()
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Enable image_generate in Chat", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "Lets AI propose Colab images (approval required).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extras.mutedText,
+                        )
+                    }
+                    Switch(
+                        checked = colab.enabled,
+                        enabled = microStatus.ready || colab.enabled,
+                        onCheckedChange = viewModel::setColabEnabled,
+                    )
+                }
+                TechnicalDivider()
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "GPU accelerator",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ColabBridge.GPU_OPTIONS.forEach { gpu ->
+                            FilterChip(
+                                selected = colab.gpu == gpu,
+                                onClick = { viewModel.setGpu(gpu) },
+                                enabled = !busy,
+                                label = { Text(gpu, style = MonoMetricStyle) },
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = sessionDraft,
+                        onValueChange = { sessionDraft = it },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Colab session name (-s)") },
+                        textStyle = MonoIdStyle,
+                        trailingIcon = {
+                            if (sessionDraft.trim() != colab.sessionName && sessionDraft.isNotBlank()) {
+                                TextButton(onClick = { viewModel.setSessionName(sessionDraft) }) {
+                                    Text("Save")
+                                }
+                            }
+                        },
+                    )
+                }
+
+                if (inventory.gpuInfo != null || inventory.loadedModelId != null || inventory.diskFreeSummary != null) {
+                    TechnicalDivider()
+                    inventory.gpuInfo?.let { gpu ->
+                        KeyValueRow(label = "Remote GPU", value = gpu, valueColor = extras.success)
+                        TechnicalDivider()
+                    }
+                    inventory.loadedModelId?.let { loaded ->
+                        KeyValueRow(label = "Loaded in GPU", value = loaded, valueColor = MaterialTheme.colorScheme.primary)
+                        TechnicalDivider()
+                    }
+                    inventory.diskFreeSummary?.let { disk ->
+                        KeyValueRow(label = "Remote disk", value = disk)
+                        TechnicalDivider()
+                    }
+                } else {
+                    TechnicalDivider()
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TextButton(
+                        onClick = viewModel::inspectColabCache,
+                        enabled = canRunColab && !busy,
+                    ) { Text("Inspect GPU & Cache") }
+                    TextButton(
+                        onClick = viewModel::stopColabGpu,
+                        enabled = canRunColab && !busy,
+                    ) { Text("Stop GPU", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        }
+
+        // 2. Curated Model Catalog
+        item(key = "catalog-label") { OneUiSectionLabel("Text-to-Image model catalog") }
+        items(ColabBridge.MODEL_CATALOG, key = { it.id }) { model ->
+            val isActive = colab.modelId.equals(model.id, ignoreCase = true)
+            val isLoaded = inventory.loadedModelId?.equals(model.id, ignoreCase = true) == true
+            val cachedEntry = inventory.cachedModels.firstOrNull { it.id.equals(model.id, ignoreCase = true) }
+            ModelCatalogCard(
+                model = model,
+                isActive = isActive,
+                isLoaded = isLoaded,
+                cachedBytes = cachedEntry?.sizeBytes,
+                canRunColab = canRunColab,
+                busy = busy,
+                onSelect = { viewModel.selectModel(model.id) },
+                onInstallAndWarmUp = { viewModel.installAndWarmUpModel(model.id) },
+                onStop = viewModel::stopCurrentAction,
+            )
+        }
+
+        // 3. Custom Model & Generation Defaults
+        item(key = "custom-label") { OneUiSectionLabel("Custom model & defaults") }
+        item(key = "custom-card") {
+            PanelCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = customModelDraft,
+                        onValueChange = { customModelDraft = it },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("HuggingFace ID or .safetensors URL") },
+                        placeholder = { Text("owner/repo or https://.../model.safetensors") },
+                        textStyle = MonoIdStyle,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.selectModel(customModelDraft) },
+                            enabled = !busy && customModelDraft.isNotBlank(),
+                        ) { Text("Select") }
+                        Button(
+                            onClick = { viewModel.installAndWarmUpModel(customModelDraft) },
+                            enabled = canRunColab && !busy && customModelDraft.isNotBlank(),
+                        ) { Text("Install & Warm Up") }
+                    }
+                }
+                TechnicalDivider()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Default size",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ColabBridge.SIZE_OPTIONS.forEach { size ->
+                            FilterChip(
+                                selected = colab.defaultSize == size,
+                                onClick = { viewModel.setDefaultSize(size) },
+                                enabled = !busy,
+                                label = { Text(size, style = MonoMetricStyle) },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Default inference steps",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ColabBridge.STEP_OPTIONS.forEach { step ->
+                            FilterChip(
+                                selected = colab.defaultSteps == step,
+                                onClick = { viewModel.setDefaultSteps(step) },
+                                enabled = !busy,
+                                label = { Text(if (step == 0) "Auto" else "$step", style = MonoMetricStyle) },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Generation timeout",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ColabBridge.TIMEOUT_OPTIONS_SECONDS.forEach { sec ->
+                            FilterChip(
+                                selected = colab.timeoutSeconds == sec,
+                                onClick = { viewModel.setTimeoutSeconds(sec) },
+                                enabled = !busy,
+                                label = { Text("${sec}s", style = MonoMetricStyle) },
+                            )
+                        }
+                    }
+                }
+                TechnicalDivider()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "HuggingFace Token (HF_TOKEN)",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (colab.hasHfToken) {
+                            StatusBadge(text = "SAVED (KEYSTORE)", color = extras.success)
+                        }
+                    }
+                    Text(
+                        text = "Needed for gated models like FLUX.1-schnell. Encrypted with Android Keystore AES-256-GCM.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.mutedText,
+                    )
+                    OutlinedTextField(
+                        value = hfTokenDraft,
+                        onValueChange = { hfTokenDraft = it },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("hf_...") },
+                        textStyle = MonoIdStyle,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                viewModel.saveHfToken(hfTokenDraft)
+                                hfTokenDraft = ""
+                            },
+                            enabled = hfTokenDraft.isNotBlank(),
+                        ) { Text("Save") }
+                        if (colab.hasHfToken) {
+                            TextButton(onClick = viewModel::clearHfToken) {
+                                Text("Clear", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+                TechnicalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (inventory.cachedModels.isEmpty()) {
+                            "Remote HF cache"
+                        } else {
+                            "${inventory.cachedModels.size} cached model(s)"
+                        },
+                        style = MonoMetricStyle,
+                        color = extras.mutedText,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = { confirmClearCache = true },
+                        enabled = canRunColab && !busy,
+                    ) {
+                        Text("Clear Colab Model Cache", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+
+        // 4. Test Generator
+        item(key = "test-label") { OneUiSectionLabel("Test generator") }
+        item(key = "test-card") {
+            PanelCard {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "Active: ${colab.modelId} · ${colab.defaultSize} · ${if (colab.defaultSteps == 0) "Auto steps" else "${colab.defaultSteps} steps"}",
+                        style = MonoMetricStyle,
+                        color = extras.mutedText,
+                    )
+                    OutlinedTextField(
+                        value = testPromptDraft,
+                        onValueChange = { testPromptDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        enabled = !busy,
+                        label = { Text("Prompt (English recommended)") },
+                        placeholder = { Text("minimalist developer desk at night, soft blue light") },
+                    )
+                    OutlinedTextField(
+                        value = testNegativeDraft,
+                        onValueChange = { testNegativeDraft = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                        label = { Text("Negative prompt (optional)") },
+                        placeholder = { Text("blurry, low quality, watermark") },
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = { viewModel.generateTestImage(testPromptDraft, testNegativeDraft) },
+                            enabled = canRunColab && !busy && testPromptDraft.isNotBlank(),
+                        ) { Text("Generate Test Image") }
+                        if (busy) {
+                            OutlinedButton(
+                                onClick = viewModel::stopCurrentAction,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                            ) { Text("Stop") }
+                        }
+                    }
+                    if (!output.isNullOrBlank()) {
+                        LogConsoleBlock(
+                            text = output.orEmpty().take(1_600),
+                            textColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Generated Images Gallery
+        item(key = "gallery-label") {
+            OneUiSectionLabel("Generated images (${galleryImages.size})")
+        }
+        if (galleryImages.isEmpty()) {
+            item(key = "gallery-empty") {
+                PanelCard {
+                    Text(
+                        text = "No images saved in /workspace/images yet. Generate a test image above or ask Chat with image_generate enabled.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.mutedText,
+                        modifier = Modifier.padding(16.dp),
+                    )
+                }
+            }
+        } else {
+            items(galleryImages, key = { it.absolutePath }) { file ->
+                GalleryImageCard(
+                    file = file,
+                    onOpen = { viewerFile = file },
+                    onDelete = { pendingDeleteFile = file },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelCatalogCard(
+    model: ColabImageModel,
+    isActive: Boolean,
+    isLoaded: Boolean,
+    cachedBytes: Long?,
+    canRunColab: Boolean,
+    busy: Boolean,
+    onSelect: () -> Unit,
+    onInstallAndWarmUp: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val extras = LocalMindExtras.current
+    PanelCard(
+        borderColor = when {
+            isLoaded -> extras.success.copy(alpha = 0.55f)
+            isActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else -> extras.glassBorder
+        },
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(model.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = model.id,
+                        style = MonoIdStyle,
+                        color = extras.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isLoaded) {
+                    StatusBadge(text = "IN GPU", color = extras.success)
+                } else if (isActive) {
+                    StatusBadge(text = "ACTIVE", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusBadge(text = model.family, color = MaterialTheme.colorScheme.primary)
+                StatusBadge(text = model.styleTag, color = extras.mutedText)
+                StatusBadge(text = model.approxSize, color = extras.mutedText)
+                StatusBadge(text = model.minGpu, color = extras.mutedText)
+                if (cachedBytes != null) {
+                    StatusBadge(text = "CACHED ${formatFileSize(cachedBytes)}", color = extras.success)
+                }
+                if (model.requiresHfToken) {
+                    StatusBadge(text = "HF TOKEN", color = extras.warning)
+                }
+            }
+
+            Text(
+                text = model.summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.mutedText,
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isActive) {
+                    OutlinedButton(onClick = {}, enabled = false) { Text("Selected") }
+                } else {
+                    OutlinedButton(onClick = onSelect, enabled = !busy) { Text("Select") }
+                }
+                Button(
+                    onClick = onInstallAndWarmUp,
+                    enabled = canRunColab && !busy,
+                ) { Text("Install & Warm Up") }
+                if (busy && isActive) {
+                    TextButton(onClick = onStop) {
+                        Text("Stop", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryImageCard(
+    file: File,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+    val extras = LocalMindExtras.current
+    val bitmap = remember(file.absolutePath, file.lastModified()) {
+        loadSampledBitmap(file.absolutePath, maxDim = 640)
+    }
+
+    PanelCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpen)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = file.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = file.name,
+                    style = MonoIdStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = formatFileSize(file.length()),
+                    style = MonoMetricStyle,
+                    color = extras.mutedText,
+                )
+            }
+            IconButton(
+                onClick = { shareImageFile(context, file) },
+            ) {
+                Icon(imageVector = Icons.Outlined.Share, contentDescription = "Share image")
+            }
+            IconButton(onClick = onDelete) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Delete image",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenImageDialog(
+    file: File,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val bitmap = remember(file.absolutePath, file.lastModified()) {
+        loadSampledBitmap(file.absolutePath, maxDim = 1600)
+    } ?: return
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.94f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = file.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                ) {
+                    Button(onClick = { shareImageFile(context, file) }) { Text("Share") }
+                    TextButton(onClick = onDismiss) { Text("Close", color = Color.White) }
+                }
+            }
+        }
+    }
+}
+
+private fun shareImageFile(context: android.content.Context, file: File) {
+    runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val mime = when {
+            file.name.endsWith(".jpg", true) || file.name.endsWith(".jpeg", true) -> "image/jpeg"
+            file.name.endsWith(".webp", true) -> "image/webp"
+            else -> "image/png"
+        }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share generated image"))
+    }
+}
+
+private fun loadSampledBitmap(path: String, maxDim: Int): Bitmap? = runCatching {
+    val file = File(path)
+    if (!file.exists() || !file.canRead()) return@runCatching null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
+        sample *= 2
+    }
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeFile(path, opts)
+}.getOrNull()

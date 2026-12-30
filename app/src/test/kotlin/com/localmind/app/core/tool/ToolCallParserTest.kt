@@ -251,4 +251,90 @@ class ToolCallParserTest {
         assertEquals("shell_run", split.call?.name)
         assertEquals("colab status", split.call?.command)
     }
+
+    @Test
+    fun `recovers exact screenshot DSML block missing opening invoke tag`() {
+        val text = """
+            < | DSML | calls>
+            < | DSML | parameter name="command" string="true">colab -h 2>&1 | grep -A 60 -i "Commands" | tail -20; echo "=== README ==="; colab readme 2>&1 | head -60</ | DSML | parameter>
+            < | DSML | parameter name="purpose" string="true">Melihat sisa daftar subcommand dan dokumentasi bawaan colab CLI</ | DSML | parameter>
+            </ | DSML | invoke>
+            </ | DSML | calls>
+        """.trimIndent()
+
+        val split = ToolCallParser.split(text)
+
+        assertFalse(split.malformed)
+        assertFalse(split.incomplete)
+        assertEquals("shell_run", split.call?.name)
+        assertEquals(
+            "colab -h 2>&1 | grep -A 60 -i \"Commands\" | tail -20; echo \"=== README ===\"; colab readme 2>&1 | head -60",
+            split.call?.command,
+        )
+        assertEquals(
+            "Melihat sisa daftar subcommand dan dokumentasi bawaan colab CLI",
+            split.call?.purpose,
+        )
+    }
+
+    @Test
+    fun `infers unambiguous tool names when DSML opening invoke tag is missing`() {
+        val web = ToolCallParser.split(
+            "< | DSML | calls>< | DSML | parameter name=\"url\" string=\"true\">https://example.com</ | DSML | parameter></ | DSML | calls>",
+        )
+        assertEquals("web_fetch", web.call?.name)
+        assertEquals("https://example.com", web.call?.url)
+
+        val search = ToolCallParser.split(
+            "< | DSML | calls>< | DSML | parameter name=\"query\" string=\"true\">TODO</ | DSML | parameter></ | DSML | calls>",
+        )
+        assertEquals("file_search", search.call?.name)
+        assertEquals("TODO", search.call?.query)
+
+        val image = ToolCallParser.split(
+            "< | DSML | calls>< | DSML | parameter name=\"prompt\" string=\"true\">a quiet library</ | DSML | parameter></ | DSML | calls>",
+        )
+        assertEquals("image_generate", image.call?.name)
+        assertEquals("a quiet library", image.call?.prompt)
+
+        val write = ToolCallParser.split(
+            "< | DSML | calls>< | DSML | parameter name=\"path\" string=\"true\">notes.txt</ | DSML | parameter>" +
+                "< | DSML | parameter name=\"content\" string=\"true\">hello</ | DSML | parameter></ | DSML | calls>",
+        )
+        assertEquals("file_write", write.call?.name)
+        assertEquals("notes.txt", write.call?.path)
+        assertEquals("hello", write.call?.content)
+    }
+
+    @Test
+    fun `rejects DSML block missing invoke tag when only path is present`() {
+        val split = ToolCallParser.split(
+            "< | DSML | calls>< | DSML | parameter name=\"path\" string=\"true\">important.txt</ | DSML | parameter></ | DSML | calls>",
+        )
+
+        assertNull(split.call)
+        assertTrue(split.malformed)
+    }
+
+    @Test
+    fun `recovers stringified JSON arguments OpenAI wrapper and flat JSON`() {
+        val stringified = ToolCallParser.split(
+            """<tool_call>{"name":"shell_run","arguments":"{\"command\":\"pwd\",\"purpose\":\"check dir\"}"}</tool_call>""",
+        )
+        assertEquals("shell_run", stringified.call?.name)
+        assertEquals("pwd", stringified.call?.command)
+        assertEquals("check dir", stringified.call?.purpose)
+
+        val wrapped = ToolCallParser.split(
+            """<tool_call>{"type":"function","function":{"name":"shell_run","arguments":{"command":"ls -la"}}}</tool_call>""",
+        )
+        assertEquals("shell_run", wrapped.call?.name)
+        assertEquals("ls -la", wrapped.call?.command)
+
+        val flat = ToolCallParser.split(
+            """<tool_call>{"command":"pwd"}</tool_call>""",
+        )
+        assertEquals("shell_run", flat.call?.name)
+        assertEquals("pwd", flat.call?.command)
+    }
 }

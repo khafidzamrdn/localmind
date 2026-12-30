@@ -38,4 +38,8 @@ interface SettingsRepository {
     suspend fun setWebFetchEnabled(enabled: Boolean)
 
     suspend fun setColabSettings(colab: com.localmind.app.core.domain.model.ColabSettings)
+
+    suspend fun getColabHfToken(): String
+
+    suspend fun setColabHfToken(token: String)
 }

@@ -202,9 +202,24 @@ object ToolCallParser {
 
         val json = extractJsonObject(inner) ?: return null
         val obj = MiniJson.parseObject(json) ?: return null
-        val name = (obj["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val arguments = obj["arguments"] as? Map<*, *> ?: return null
-        val map = arguments.entries.associate { (key, value) -> key.toString() to value }
+        val callObj = if (obj["name"] == null && obj["function"] is Map<*, *>) {
+            @Suppress("UNCHECKED_CAST")
+            (obj["function"] as Map<*, *>).entries.associate { (k, v) -> k.toString() to v }
+        } else {
+            obj
+        }
+
+        val rawArgs = callObj["arguments"]
+        val map: Map<String, Any?> = when (rawArgs) {
+            is Map<*, *> -> rawArgs.entries.associate { (key, value) -> key.toString() to value }
+            is String -> MiniJson.parseObject(rawArgs) ?: return null
+            null -> callObj.filterKeys { it != "name" && it != "type" }
+            else -> return null
+        }
+
+        val name = (callObj["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: inferToolNameFromParameters(map)
+            ?: return null
 
         return validateAndBuild(name, map)
     }
@@ -215,11 +230,16 @@ object ToolCallParser {
         if (closeMatch.range.first <= openMatch.range.last) return null
         val inner = block.substring(openMatch.range.last + 1, closeMatch.range.first)
 
-        val openInvoke = DSML_INVOKE_OPEN_REGEX.findAll(inner).lastOrNull() ?: return null
+        val openInvoke = DSML_INVOKE_OPEN_REGEX.findAll(inner).lastOrNull()
         val closedInvoke = DSML_INVOKE_REGEX.findAll(inner).lastOrNull()
         val invokeAttrs: String
         val invokeBody: String
-        if (closedInvoke != null && closedInvoke.range.first >= openInvoke.range.first) {
+        if (openInvoke == null) {
+            // Some DeepSeek deployments omit the opening < | DSML | invoke name="..."> tag
+            // and emit < | DSML | parameter ...> directly inside < | DSML | calls>.
+            invokeAttrs = ""
+            invokeBody = inner
+        } else if (closedInvoke != null && closedInvoke.range.first >= openInvoke.range.first) {
             invokeAttrs = closedInvoke.groupValues[1]
             invokeBody = closedInvoke.groupValues[2]
         } else {
@@ -227,8 +247,6 @@ object ToolCallParser {
             invokeAttrs = openInvoke.groupValues[1]
             invokeBody = inner.substring(openInvoke.range.last + 1)
         }
-        val name = XML_NAME_ATTR_REGEX.find(invokeAttrs)?.groupValues?.get(1)?.trim()
-            ?.takeIf { it.isNotEmpty() } ?: return null
 
         val map = linkedMapOf<String, Any?>()
         DSML_PARAM_REGEX.findAll(invokeBody).forEach { paramMatch ->
@@ -240,7 +258,26 @@ object ToolCallParser {
             map[paramName] = decodeDsmlValue(paramName, rawValue, stringAttr)
         }
 
+        val name = XML_NAME_ATTR_REGEX.find(invokeAttrs)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: inferToolNameFromParameters(map)
+            ?: return null
+
         return validateAndBuild(name, map)
+    }
+
+    /**
+     * Recovers a tool name only when the parameter set unambiguously identifies
+     * one tool. Never guesses between file_list, file_read, and file_delete when
+     * only `path` is present.
+     */
+    private fun inferToolNameFromParameters(map: Map<String, Any?>): String? = when {
+        (map["command"] as? String)?.isNotBlank() == true -> ToolRegistry.SHELL_RUN
+        (map["url"] as? String)?.isNotBlank() == true -> ToolRegistry.WEB_FETCH
+        (map["query"] as? String)?.isNotBlank() == true -> ToolRegistry.FILE_SEARCH
+        (map["prompt"] as? String)?.isNotBlank() == true -> ToolRegistry.IMAGE_GENERATE
+        (map["path"] as? String)?.isNotBlank() == true && map["content"] is String -> ToolRegistry.FILE_WRITE
+        else -> null
     }
 
     private fun decodeDsmlValue(name: String, rawValue: String, stringAttr: String?): Any? {

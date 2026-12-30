@@ -167,6 +167,8 @@ class MicroRuntimeConsoleViewModel(
             "bash --version" to "bash --version",
             "DNS check" to "cat /etc/resolv.conf && nslookup alpinelinux.org",
             "Sleep 10s (test Stop)" to "echo start && sleep 10 && echo done",
+            "Colab sessions" to "colab sessions",
+            "Colab whoami" to "colab whoami",
         )
     }
 }

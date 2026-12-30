@@ -91,6 +91,7 @@ import com.localmind.app.core.util.formatFileSize
 fun ModelsScreen(
     viewModel: ModelsViewModel,
     onManageProviders: () -> Unit = {},
+    onOpenColabStudio: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val models by viewModel.models.collectAsStateWithLifecycle()
@@ -183,6 +184,33 @@ fun ModelsScreen(
                             }
                             TextButton(onClick = onManageProviders) {
                                 Text("Manage →")
+                            }
+                        }
+                    }
+                }
+                item(key = "colab-studio-shortcut") {
+                    com.localmind.app.core.ui.components.PanelCard {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Colab Image Models (Text-to-Image)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = "SDXL Turbo, DreamShaper 8, Animagine XL, FLUX",
+                                    style = com.localmind.app.core.ui.theme.MonoMetricStyle,
+                                    color = LocalMindExtras.current.mutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            TextButton(onClick = onOpenColabStudio) {
+                                Text("Open Studio →")
                             }
                         }
                     }

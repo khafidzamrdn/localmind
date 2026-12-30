@@ -740,14 +740,16 @@ class ChatViewModel(
         if (!colab.enabled || !microRuntimeManager.status().ready) return false
         val prompt = call.prompt?.trim()?.takeIf { it.isNotEmpty() } ?: return false
 
+        val hfToken = settingsRepository.getColabHfToken().takeIf { it.isNotBlank() }
         val command = com.localmind.app.core.tool.ColabBridge.buildGenerateCommand(
             sessionName = colab.sessionName,
             gpu = colab.gpu,
             modelId = colab.modelId,
             prompt = prompt,
             negativePrompt = call.negativePrompt,
-            size = call.imageSize,
-            steps = call.steps,
+            size = call.imageSize ?: colab.defaultSize,
+            steps = call.steps ?: colab.defaultSteps.takeIf { it > 0 },
+            hfToken = hfToken,
         )
         val timeoutMs = colab.timeoutSeconds.coerceIn(60, 600) * 1_000L
 
@@ -950,6 +952,8 @@ class ChatViewModel(
             colabGpu = config.colab.gpu,
             colabModel = config.colab.modelId,
             installedTools = microStatus.installedToolLabels,
+            colabCliInstalled = microStatus.colabCliInstalled,
+            colabSignedIn = microStatus.colabSignedIn,
         )
         val systemPrompt = if (toolPrompt.isNotBlank()) {
             config.systemPrompt.trimEnd() + "\n\n" + toolPrompt.trim()

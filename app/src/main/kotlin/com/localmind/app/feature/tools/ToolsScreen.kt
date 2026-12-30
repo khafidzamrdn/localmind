@@ -1,5 +1,7 @@
 package com.localmind.app.feature.tools
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,9 +13,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -26,7 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.localmind.app.R
@@ -50,6 +59,7 @@ fun ToolsScreen(
     onOpenWorkspace: () -> Unit,
     onOpenMicroRuntime: () -> Unit,
     onOpenProviders: () -> Unit,
+    onOpenColabStudio: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -57,10 +67,15 @@ fun ToolsScreen(
     val microStatus by viewModel.microRuntimeStatus.collectAsStateWithLifecycle()
     val colabBusy by viewModel.colabBusy.collectAsStateWithLifecycle()
     val colabOutput by viewModel.colabOutput.collectAsStateWithLifecycle()
+    val colabAuthUrl by viewModel.colabAuthUrl.collectAsStateWithLifecycle()
+    val colabAccountEmail by viewModel.colabAccountEmail.collectAsStateWithLifecycle()
     val extras = LocalMindExtras.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
 
     var colabModelDraft by remember(settings.colab.modelId) { mutableStateOf(settings.colab.modelId) }
     var colabSessionDraft by remember(settings.colab.sessionName) { mutableStateOf(settings.colab.sessionName) }
+    var colabAuthCodeDraft by remember(colabAuthUrl) { mutableStateOf("") }
 
     val workspaceActive = grant != null && grant!!.fileToolsEnabled
     val shellActive = settings.toolsEnabled && microStatus.ready
@@ -227,12 +242,219 @@ fun ToolsScreen(
             }
         }
 
-        // Google Colab Text-to-Image Bridge (opt-in)
-        item(key = "colab-title") { OneUiSectionLabel("Colab Image Bridge (google-colab-cli)") }
+        // Google Colab CLI & Text-to-Image Bridge (opt-in)
+        item(key = "colab-title") { OneUiSectionLabel("Google Colab CLI") }
         item(key = "colab-panel") {
             PanelCard(
-                borderColor = if (colabActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else extras.glassBorder,
+                borderColor = when {
+                    colabActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    microStatus.colabSignedIn -> extras.success.copy(alpha = 0.45f)
+                    else -> extras.glassBorder
+                },
             ) {
+                // Account & CLI Access
+                KeyValueRow(
+                    label = "Colab CLI",
+                    value = if (microStatus.colabCliInstalled) "INSTALLED" else "NOT INSTALLED",
+                    valueColor = if (microStatus.colabCliInstalled) extras.success else extras.mutedText,
+                )
+                TechnicalDivider()
+                KeyValueRow(
+                    label = "Account",
+                    value = when {
+                        microStatus.colabSignedIn && !colabAccountEmail.isNullOrBlank() -> "Signed in · $colabAccountEmail"
+                        microStatus.colabSignedIn -> "Signed in"
+                        else -> "Not signed in"
+                    },
+                    valueColor = if (microStatus.colabSignedIn) extras.success else extras.warning,
+                )
+                TechnicalDivider()
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when {
+                        !microStatus.ready -> {
+                            Text(
+                                text = "Install Alpine in Micro Runtime first to use Google Colab CLI.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.mutedText,
+                            )
+                        }
+                        !microStatus.colabCliInstalled -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = viewModel::installColabCli,
+                                    enabled = !colabBusy,
+                                ) {
+                                    Text(if (colabBusy) "Installing…" else "Install Colab CLI")
+                                }
+                                if (colabBusy) {
+                                    OutlinedButton(
+                                        onClick = viewModel::stopColabAction,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                        ),
+                                    ) {
+                                        Text("Stop")
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Installs python3, py3-pip, and google-colab-cli inside Micro Runtime (~90 MB).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.mutedText,
+                            )
+                        }
+                        colabAuthUrl != null -> {
+                            val pendingUrl = colabAuthUrl.orEmpty()
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(pendingUrl))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(intent)
+                                        }
+                                    },
+                                    enabled = !colabBusy,
+                                ) {
+                                    Text("1. Open Google Login")
+                                }
+                                OutlinedButton(
+                                    onClick = { clipboard.setText(AnnotatedString(pendingUrl)) },
+                                    enabled = !colabBusy,
+                                ) {
+                                    Text("Copy URL")
+                                }
+                            }
+                            Text(
+                                text = "Google displays 'Sign in to the gcloud CLI' — approve and copy the authorization code.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.mutedText,
+                            )
+                            OutlinedTextField(
+                                value = colabAuthCodeDraft,
+                                onValueChange = { colabAuthCodeDraft = it },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !colabBusy,
+                                label = { Text("2. Paste authorization code") },
+                                textStyle = MonoIdStyle,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = { viewModel.finishColabLogin(colabAuthCodeDraft) },
+                                    enabled = !colabBusy && colabAuthCodeDraft.isNotBlank(),
+                                ) {
+                                    Text(if (colabBusy) "Signing in…" else "Complete Login")
+                                }
+                                if (colabBusy) {
+                                    OutlinedButton(
+                                        onClick = viewModel::stopColabAction,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                        ),
+                                    ) {
+                                        Text("Stop")
+                                    }
+                                } else {
+                                    TextButton(onClick = viewModel::cancelColabLogin) {
+                                        Text("Cancel")
+                                    }
+                                }
+                            }
+                        }
+                        !microStatus.colabSignedIn -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = viewModel::startColabLogin,
+                                    enabled = !colabBusy,
+                                ) {
+                                    Text(if (colabBusy) "Preparing…" else "Sign in with Google")
+                                }
+                                if (colabBusy) {
+                                    OutlinedButton(
+                                        onClick = viewModel::stopColabAction,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                        ),
+                                    ) {
+                                        Text("Stop")
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "Credentials are stored inside Micro Runtime's private headless keyring (0600).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.mutedText,
+                            )
+                        }
+                        else -> {
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(
+                                    onClick = viewModel::checkColabWhoami,
+                                    enabled = !colabBusy,
+                                ) { Text("Whoami") }
+                                TextButton(
+                                    onClick = viewModel::listColabSessions,
+                                    enabled = !colabBusy,
+                                ) { Text("Sessions") }
+                                TextButton(
+                                    onClick = viewModel::checkColabUsage,
+                                    enabled = !colabBusy,
+                                ) { Text("Usage") }
+                                TextButton(
+                                    onClick = viewModel::startColabSession,
+                                    enabled = !colabBusy,
+                                ) { Text("Start VM") }
+                                TextButton(
+                                    onClick = viewModel::checkColabStatus,
+                                    enabled = !colabBusy,
+                                ) { Text("Status") }
+                                TextButton(
+                                    onClick = viewModel::stopColabSession,
+                                    enabled = !colabBusy,
+                                ) { Text("Stop GPU", color = MaterialTheme.colorScheme.error) }
+                                TextButton(
+                                    onClick = viewModel::logoutColab,
+                                    enabled = !colabBusy,
+                                ) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                                if (colabBusy) {
+                                    OutlinedButton(
+                                        onClick = viewModel::stopColabAction,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                        ),
+                                    ) {
+                                        Text("Stop")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                TechnicalDivider()
+
+                // Text-to-Image Bridge
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -352,30 +574,23 @@ fun ToolsScreen(
                     }
 
                     Text(
-                        text = "Saves PNG to ${ColabBridge.OUTPUT_DIR} inside Micro Runtime (no storage permission needed). " +
-                            "Install the Colab CLI preset from Micro Runtime Console if not installed yet.",
+                        text = "Saves PNG to ${ColabBridge.OUTPUT_DIR} inside Micro Runtime (no storage permission needed).",
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.mutedText,
                     )
 
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Button(onClick = onOpenColabStudio) {
+                            Text("Open Model Studio →")
+                        }
                         TextButton(
                             onClick = viewModel::runColabSetup,
                             enabled = microStatus.ready && !colabBusy,
                         ) { Text("Setup script") }
-                        TextButton(
-                            onClick = viewModel::checkColabStatus,
-                            enabled = microStatus.ready && !colabBusy,
-                        ) { Text("Check status") }
-                        TextButton(
-                            onClick = viewModel::stopColabSession,
-                            enabled = microStatus.ready && !colabBusy,
-                        ) {
-                            Text("Stop GPU", color = MaterialTheme.colorScheme.error)
-                        }
                     }
 
                     if (!colabOutput.isNullOrBlank()) {

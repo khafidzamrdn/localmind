@@ -76,6 +76,8 @@ class ProotRunner(
 
         installer.ensureHostSupportDirs()
         ensureTallocSymlink()
+        ColabKeyring.ensureConfigured(installer.alpineDir)
+        com.localmind.app.core.tool.ColabBridge.ensureLocalScripts(installer.alpineDir, installer.workspaceDir)
         runCatching { dnsSync.sync(installer.alpineDir) }
         val procStubBindings = prepareProcStubs()
 

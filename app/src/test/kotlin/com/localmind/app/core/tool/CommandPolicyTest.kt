@@ -152,4 +152,54 @@ class CommandPolicyTest {
         assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk upgrade").risk)
         assertEquals(CommandPolicy.Risk.REVIEW, CommandPolicy.assess("apk").risk)
     }
+
+    @Test
+    fun `allows read-only colab queries and requires review for billable interactive or token access`() {
+        listOf(
+            "colab --version",
+            "colab -v",
+            "colab -h",
+            "colab --help",
+            "colab version",
+            "colab help",
+            "colab readme",
+            "colab agent",
+            "colab sessions",
+            "colab status -s foo",
+            "colab usage",
+            "colab whoami",
+            "colab ls -s foo",
+            "colab log list",
+            "colab log show foo",
+            "colab --auth=adc sessions",
+            "colab --config /tmp/s.json sessions",
+        ).forEach { command ->
+            assertEquals(command, CommandPolicy.Risk.AUTO_READ, risk(command))
+        }
+
+        listOf(
+            "colab",
+            "colab new --gpu T4",
+            "colab exec -f a.py",
+            "colab run a.py",
+            "colab stop -s foo",
+            "colab auth",
+            "colab logout",
+            "colab ssh -s foo",
+            "colab upload a b",
+            "colab download /content/a .",
+            "colab rm /content/a",
+            "colab repl",
+            "colab console",
+            "colab log",
+            "colab --unknown sessions",
+            "colab --auth=bad sessions",
+            "cat /root/.config/colab-cli/localmind_keyring.json",
+            "cat /root/.config/colab-cli/token.json",
+            "cat /root/.config/colab-cli/sessions.json",
+            "cat /root/.config/python_keyring/keyringrc.cfg",
+        ).forEach { command ->
+            assertEquals(command, CommandPolicy.Risk.REVIEW, risk(command))
+        }
+    }
 }

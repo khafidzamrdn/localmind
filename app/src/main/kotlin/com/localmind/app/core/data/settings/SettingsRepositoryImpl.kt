@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.localmind.app.core.data.provider.ApiKeyCipher
+import com.localmind.app.core.data.provider.KeystoreApiKeyCipher
 import com.localmind.app.core.domain.model.AppSettings
 import com.localmind.app.core.domain.model.GenerationParams
 import com.localmind.app.core.domain.model.InferenceSource
@@ -28,6 +30,7 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
 
 class SettingsRepositoryImpl(
     private val context: Context,
+    private val cipher: ApiKeyCipher = KeystoreApiKeyCipher(),
 ) : SettingsRepository {
 
     override val settings: Flow<AppSettings> = context.settingsDataStore.data
@@ -124,6 +127,27 @@ class SettingsRepositoryImpl(
             prefs[Keys.COLAB_GPU] = colab.gpu
             prefs[Keys.COLAB_MODEL] = colab.modelId
             prefs[Keys.COLAB_TIMEOUT_SECONDS] = colab.timeoutSeconds
+            prefs[Keys.COLAB_DEFAULT_SIZE] = colab.defaultSize
+            prefs[Keys.COLAB_DEFAULT_STEPS] = colab.defaultSteps
+        }
+    }
+
+    override suspend fun getColabHfToken(): String {
+        val raw = context.settingsDataStore.data.first()[Keys.COLAB_HF_TOKEN_ENC].orEmpty()
+        return if (raw.isBlank()) "" else cipher.decrypt(raw)
+    }
+
+    override suspend fun setColabHfToken(token: String) {
+        val trimmed = token.trim()
+        context.settingsDataStore.edit { prefs ->
+            if (trimmed.isEmpty()) {
+                prefs.remove(Keys.COLAB_HF_TOKEN_ENC)
+            } else {
+                val encrypted = cipher.encrypt(trimmed)
+                if (encrypted.isNotBlank()) {
+                    prefs[Keys.COLAB_HF_TOKEN_ENC] = encrypted
+                }
+            }
         }
     }
 
@@ -153,6 +177,9 @@ class SettingsRepositoryImpl(
                 gpu = this[Keys.COLAB_GPU] ?: defaults.colab.gpu,
                 modelId = this[Keys.COLAB_MODEL] ?: defaults.colab.modelId,
                 timeoutSeconds = this[Keys.COLAB_TIMEOUT_SECONDS] ?: defaults.colab.timeoutSeconds,
+                defaultSize = this[Keys.COLAB_DEFAULT_SIZE] ?: defaults.colab.defaultSize,
+                defaultSteps = this[Keys.COLAB_DEFAULT_STEPS] ?: defaults.colab.defaultSteps,
+                hasHfToken = !this[Keys.COLAB_HF_TOKEN_ENC].isNullOrBlank(),
             ),
             generation = GenerationParams(
                 temperature = (this[Keys.TEMPERATURE] ?: defaults.generation.temperature.toFloat()).toDouble(),
@@ -198,5 +225,8 @@ class SettingsRepositoryImpl(
         val COLAB_GPU = stringPreferencesKey("colab_gpu")
         val COLAB_MODEL = stringPreferencesKey("colab_model")
         val COLAB_TIMEOUT_SECONDS = intPreferencesKey("colab_timeout_seconds")
+        val COLAB_DEFAULT_SIZE = stringPreferencesKey("colab_default_size")
+        val COLAB_DEFAULT_STEPS = intPreferencesKey("colab_default_steps")
+        val COLAB_HF_TOKEN_ENC = stringPreferencesKey("colab_hf_token_enc")
     }
 }

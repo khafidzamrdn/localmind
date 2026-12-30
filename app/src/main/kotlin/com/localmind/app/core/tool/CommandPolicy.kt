@@ -33,12 +33,20 @@ object CommandPolicy {
         "basename", "dirname", "realpath", "readlink",
         "md5sum", "sha1sum", "sha256sum",
         "cut", "tr", "sort", "tree",
-        "getprop", "apk", "ps", "git",
+        "getprop", "apk", "ps", "git", "colab",
     )
 
     private val safeApkSubcommands = setOf(
         "info", "list", "search", "version", "policy", "dot", "stats",
     )
+
+    private val safeColabSubcommands = setOf(
+        "--version", "-v", "--help", "-h",
+        "version", "help", "readme", "agent",
+        "sessions", "status", "usage", "whoami", "ls",
+    )
+
+    private val safeColabLogSubcommands = setOf("list", "show")
 
     private val safeGitSubcommands = setOf(
         "status", "diff", "log", "show", "branch", "remote",
@@ -51,7 +59,7 @@ object CommandPolicy {
     )
 
     private val sensitivePath = Regex(
-        """(^|[\s/])\.env(\s|$)|\.ssh/|id_rsa|id_ed25519|\.gnupg|keystore|\.netrc|credentials""",
+        """(^|[\s/])\.env(\s|$)|\.ssh/|id_rsa|id_ed25519|\.gnupg|keystore|\.netrc|credentials|localmind_keyring|python_keyring|colab-cli/(token|sessions)""",
     )
 
     private val hardBlocks = listOf(
@@ -110,6 +118,7 @@ object CommandPolicy {
             when (executable) {
                 "git" -> if (!isSafeGit(tokens)) return Assessment(Risk.REVIEW)
                 "apk" -> if (!isSafeApk(tokens)) return Assessment(Risk.REVIEW)
+                "colab" -> if (!isSafeColab(tokens)) return Assessment(Risk.REVIEW)
                 "find" -> if (flags.any { flag -> unsafeFindFlags.any { flag.startsWith(it) } }) {
                     return Assessment(Risk.REVIEW)
                 }
@@ -157,6 +166,38 @@ object CommandPolicy {
     private fun isSafeApk(tokens: List<String>): Boolean {
         val subcommand = tokens.getOrNull(1)?.lowercase() ?: return false
         return subcommand in safeApkSubcommands
+    }
+
+    private fun isSafeColab(tokens: List<String>): Boolean {
+        var idx = 1
+        while (idx < tokens.size) {
+            val token = tokens[idx]
+            val lower = token.lowercase()
+            when {
+                lower == "--logtostderr" -> idx++
+                lower.startsWith("--auth=") -> {
+                    val value = lower.removePrefix("--auth=")
+                    if (value != "oauth2" && value != "adc") return false
+                    idx++
+                }
+                lower == "--auth" -> {
+                    val value = tokens.getOrNull(idx + 1)?.lowercase() ?: return false
+                    if (value != "oauth2" && value != "adc") return false
+                    idx += 2
+                }
+                lower == "-c" || lower == "--client-oauth-config" || lower == "--config" -> {
+                    if (tokens.getOrNull(idx + 1).isNullOrBlank()) return false
+                    idx += 2
+                }
+                lower.startsWith("--client-oauth-config=") || lower.startsWith("--config=") -> idx++
+                else -> break
+            }
+        }
+        val subcommand = tokens.getOrNull(idx)?.lowercase() ?: return false
+        if (subcommand == "log") {
+            return tokens.getOrNull(idx + 1)?.lowercase() in safeColabLogSubcommands
+        }
+        return subcommand in safeColabSubcommands
     }
 
     private fun isSafeGit(tokens: List<String>): Boolean {
